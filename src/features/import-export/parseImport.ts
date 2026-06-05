@@ -1,13 +1,19 @@
 import type { ZodError } from "zod";
 import {
+  advancedRecipeSchema,
   categoryListSchema,
   customFieldDefSchema,
+  entityComponentDefSchema,
+  entitySchema,
   itemSchema,
   buildingSchema,
   recipeSchema,
   normalizeTicker,
+  type AdvancedRecipe,
   type Building,
   type CustomFieldDef,
+  type Entity,
+  type EntityComponentDef,
   type Item,
   type Recipe,
 } from "@/domain/schemas";
@@ -258,4 +264,201 @@ export function parseRecipesImport(
   }
 
   return { ok: true, data: { recipes } };
+}
+
+function normalizeEntity(raw: unknown): Entity {
+  const r = asRecord(raw) ?? {};
+  const componentValues =
+    r.componentValues && typeof r.componentValues === "object"
+      ? (r.componentValues as Entity["componentValues"])
+      : {};
+  return {
+    id: asString(r.id, generateId()),
+    name: asString(r.name),
+    description: asString(r.description),
+    category: asString(r.category),
+    volume: Math.max(0, asNumber(r.volume)),
+    weight: Math.max(0, asNumber(r.weight)),
+    componentValues,
+  };
+}
+
+export function parseEntitiesImport(
+  data: unknown,
+): ImportResult<{
+  entities: Entity[];
+  entityComponentDefs: EntityComponentDef[];
+}> {
+  let entitiesRaw: unknown[] = [];
+  let defsRaw: unknown[] = [];
+
+  if (Array.isArray(data)) {
+    entitiesRaw = data;
+  } else {
+    const record = asRecord(data);
+    if (!record) {
+      return {
+        ok: false,
+        message:
+          "Invalid entities JSON. Expected { entities: [...] } or a bare array.",
+      };
+    }
+    entitiesRaw = asArray(record.entities);
+    defsRaw = asArray(record.entityComponentDefs);
+  }
+
+  const entities = entitiesRaw.map(normalizeEntity);
+  const entityComponentDefs = defsRaw
+    .map((d) => entityComponentDefSchema.safeParse(d))
+    .filter((r) => r.success)
+    .map((r) => r.data);
+
+  const finalEntities: Entity[] = [];
+  for (let i = 0; i < entities.length; i++) {
+    const parsed = entitySchema.safeParse(entities[i]);
+    if (!parsed.success) {
+      return {
+        ok: false,
+        message: `Invalid entity at index ${i}.`,
+        details: formatZodError(parsed.error),
+      };
+    }
+    finalEntities.push(parsed.data);
+  }
+
+  return { ok: true, data: { entities: finalEntities, entityComponentDefs } };
+}
+
+function normalizeAdvancedRecipe(raw: unknown): AdvancedRecipe {
+  const r = asRecord(raw) ?? {};
+  const targetFilterRaw = asRecord(r.targetFilter) ?? {};
+  const conditions = asArray(targetFilterRaw.conditions).map((c) => {
+    const entry = asRecord(c) ?? {};
+    const value = entry.value;
+    return {
+      component: asString(entry.component),
+      operator: asString(entry.operator, "=="),
+      value:
+        typeof value === "boolean"
+          ? value
+          : asNumber(value),
+    };
+  });
+
+  const mapCosts = (list: unknown) =>
+    asArray(list).map((c) => {
+      const entry = asRecord(c) ?? {};
+      return {
+        itemId: asString(entry.itemId),
+        amount: Math.max(1, Math.floor(asNumber(entry.amount, 1))),
+      };
+    });
+
+  const mapYields = (list: unknown) =>
+    asArray(list).map((y) => {
+      const entry = asRecord(y) ?? {};
+      return {
+        itemId: asString(entry.itemId),
+        amount: Math.max(1, Math.floor(asNumber(entry.amount, 1))),
+        probability: Math.min(1, Math.max(0, asNumber(entry.probability, 1))),
+      };
+    });
+
+  const perTargetMutations = asArray(r.perTargetMutations).map((m) => {
+    const entry = asRecord(m) ?? {};
+    const value = entry.value;
+    return {
+      component: asString(entry.component),
+      action: asString(entry.action, "set") as AdvancedRecipe["perTargetMutations"][number]["action"],
+      value:
+        typeof value === "boolean"
+          ? value
+          : asNumber(value),
+    };
+  });
+
+  return {
+    id: asString(r.id, generateId()),
+    name: asString(r.name),
+    description: asString(r.description),
+    category: asString(r.category),
+    targetFilter: {
+      requireEntity: asString(targetFilterRaw.requireEntity),
+      conditions,
+      maxTargets: Math.max(1, Math.floor(asNumber(targetFilterRaw.maxTargets, 1))),
+    },
+    fixedCosts: mapCosts(r.fixedCosts),
+    fixedDuration: Math.max(0, asNumber(r.fixedDuration)),
+    perTargetCosts: mapCosts(r.perTargetCosts),
+    perTargetDuration: Math.max(0, asNumber(r.perTargetDuration)),
+    fixedYields: mapYields(r.fixedYields),
+    perTargetYields: mapYields(r.perTargetYields),
+    perTargetMutations,
+  };
+}
+
+export function parseAdvancedRecipesImport(
+  data: unknown,
+): ImportResult<{ advancedRecipes: AdvancedRecipe[] }> {
+  let recipesRaw: unknown[] = [];
+  if (Array.isArray(data)) {
+    recipesRaw = data;
+  } else {
+    const record = asRecord(data);
+    if (!record || !Array.isArray(record.advancedRecipes)) {
+      return {
+        ok: false,
+        message:
+          "Invalid advanced recipes JSON. Expected { advancedRecipes: [...] } or a bare array.",
+      };
+    }
+    recipesRaw = record.advancedRecipes;
+  }
+
+  const advancedRecipes: AdvancedRecipe[] = [];
+  for (let i = 0; i < recipesRaw.length; i++) {
+    const normalized = normalizeAdvancedRecipe(recipesRaw[i]);
+    const parsed = advancedRecipeSchema.safeParse(normalized);
+    if (!parsed.success) {
+      return {
+        ok: false,
+        message: `Invalid advanced recipe at index ${i}.`,
+        details: formatZodError(parsed.error),
+      };
+    }
+    advancedRecipes.push(parsed.data);
+  }
+
+  return { ok: true, data: { advancedRecipes } };
+}
+
+export function parseEntityComponentDefsImport(
+  data: unknown,
+): ImportResult<EntityComponentDef[]> {
+  let list: unknown = data;
+  if (asRecord(data) && Array.isArray((data as Record<string, unknown>).entityComponentDefs)) {
+    list = (data as Record<string, unknown>).entityComponentDefs;
+  }
+  if (!Array.isArray(list)) {
+    return {
+      ok: false,
+      message:
+        "Invalid entity components JSON. Expected an array or { entityComponentDefs: [...] }.",
+    };
+  }
+
+  const defs: EntityComponentDef[] = [];
+  for (let i = 0; i < list.length; i++) {
+    const parsed = entityComponentDefSchema.safeParse(list[i]);
+    if (!parsed.success) {
+      return {
+        ok: false,
+        message: `Invalid entity component at index ${i}.`,
+        details: formatZodError(parsed.error),
+      };
+    }
+    defs.push(parsed.data);
+  }
+
+  return { ok: true, data: defs };
 }

@@ -1,8 +1,11 @@
 import type { RecipeLineParts } from "@/features/visualization/recipeFormat";
 import {
+  formatDuration,
   formatInputs,
+  PER_TARGET_SUFFIX,
   RECIPE_JOIN,
   RECIPE_MULTIPLY,
+  type RecipeAmountPart,
 } from "@/features/visualization/recipeFormat";
 import { cn } from "@/lib/utils";
 
@@ -34,10 +37,12 @@ function TickButton({
 function AmountTicker({
   amount,
   ticker,
+  perTarget,
   onTickClick,
 }: {
   amount: number;
   ticker: string;
+  perTarget: boolean;
   onTickClick: () => void;
 }) {
   return (
@@ -45,6 +50,41 @@ function AmountTicker({
       {amount}
       {RECIPE_MULTIPLY}
       <TickButton ticker={ticker} onClick={onTickClick} />
+      {perTarget && <span>{PER_TARGET_SUFFIX}</span>}
+    </span>
+  );
+}
+
+function AmountPartsCell({
+  parts,
+  prefix,
+  onItemTickClick,
+}: {
+  parts: RecipeAmountPart[];
+  prefix?: string;
+  onItemTickClick: (itemId: string) => void;
+}) {
+  if (parts.length === 0) {
+    return prefix ? <span className="shrink-0">{prefix}</span> : null;
+  }
+
+  return (
+    <span className="inline-flex flex-nowrap items-baseline">
+      {prefix && <span className="shrink-0">{prefix}</span>}
+      {parts.map((part, idx) => (
+        <span
+          key={`${part.itemId}-${part.perTarget}-${idx}`}
+          className="inline-flex shrink-0 items-baseline"
+        >
+          {idx > 0 && RECIPE_JOIN}
+          <AmountTicker
+            amount={part.amount}
+            ticker={part.ticker}
+            perTarget={part.perTarget}
+            onTickClick={() => onItemTickClick(part.itemId)}
+          />
+        </span>
+      ))}
     </span>
   );
 }
@@ -57,44 +97,32 @@ function InputsCell({
   onItemTickClick: (itemId: string) => void;
 }) {
   return (
-    <span className="inline-flex flex-nowrap items-baseline">
-      {inputs.map((ing, idx) => (
-        <span key={`in-${ing.itemId}-${idx}`} className="inline-flex shrink-0 items-baseline">
-          {idx > 0 && RECIPE_JOIN}
-          <AmountTicker
-            amount={ing.amount}
-            ticker={ing.ticker}
-            onTickClick={() => onItemTickClick(ing.itemId)}
-          />
-        </span>
-      ))}
-    </span>
+    <AmountPartsCell parts={inputs} onItemTickClick={onItemTickClick} />
   );
 }
 
 function OutputsCell({
   outputs,
-  duration,
+  fixedDuration,
+  perTargetDuration,
   onItemTickClick,
 }: {
   outputs: RecipeLineParts["outputs"];
-  duration: number;
+  fixedDuration: number;
+  perTargetDuration: number;
   onItemTickClick: (itemId: string) => void;
 }) {
   return (
     <span className="inline-flex flex-nowrap items-baseline">
-      <span className="shrink-0">-&gt; </span>
-      {outputs.map((out, idx) => (
-        <span key={`out-${out.itemId}-${idx}`} className="inline-flex shrink-0 items-baseline">
-          {idx > 0 && RECIPE_JOIN}
-          <AmountTicker
-            amount={out.amount}
-            ticker={out.ticker}
-            onTickClick={() => onItemTickClick(out.itemId)}
-          />
-        </span>
-      ))}
-      <span className="shrink-0"> ({duration}s)</span>
+      <AmountPartsCell
+        parts={outputs}
+        prefix="-> "
+        onItemTickClick={onItemTickClick}
+      />
+      <span className="shrink-0">
+        {" "}
+        {formatDuration(fixedDuration, perTargetDuration)}
+      </span>
     </span>
   );
 }
@@ -134,7 +162,8 @@ function RecipeLineRow({
       <td className="whitespace-nowrap py-0.5 align-baseline">
         <OutputsCell
           outputs={parts.outputs}
-          duration={parts.duration}
+          fixedDuration={parts.fixedDuration}
+          perTargetDuration={parts.perTargetDuration}
           onItemTickClick={onItemTickClick}
         />
       </td>

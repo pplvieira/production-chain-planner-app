@@ -2,10 +2,14 @@ import {
   appStateSchema,
   createInitialState,
   customFieldDefSchema,
+  entityComponentDefSchema,
   normalizeTicker,
+  type AdvancedRecipe,
   type AppState,
   type Building,
   type CustomFieldDef,
+  type Entity,
+  type EntityComponentDef,
   type Item,
   type Recipe,
 } from "@/domain/schemas";
@@ -122,6 +126,96 @@ function migrateCustomFieldDef(raw: unknown): CustomFieldDef | null {
   return parsed.success ? parsed.data : null;
 }
 
+function migrateEntityComponentDef(raw: unknown): EntityComponentDef | null {
+  const parsed = entityComponentDefSchema.safeParse(raw);
+  return parsed.success ? parsed.data : null;
+}
+
+function migrateEntity(raw: unknown): Entity {
+  const r = asRecord(raw) ?? {};
+  const componentValues =
+    r.componentValues && typeof r.componentValues === "object"
+      ? (r.componentValues as Entity["componentValues"])
+      : {};
+  return {
+    id: asString(r.id, generateId()),
+    name: asString(r.name),
+    description: asString(r.description),
+    category: asString(r.category),
+    volume: Math.max(0, asNumber(r.volume)),
+    weight: Math.max(0, asNumber(r.weight)),
+    componentValues,
+  };
+}
+
+function migrateAdvancedRecipe(raw: unknown): AdvancedRecipe {
+  const r = asRecord(raw) ?? {};
+  const targetFilterRaw = asRecord(r.targetFilter) ?? {};
+  const conditions = asArray(targetFilterRaw.conditions).map((c) => {
+    const entry = asRecord(c) ?? {};
+    const value = entry.value;
+    return {
+      component: asString(entry.component),
+      operator: asString(entry.operator, "=="),
+      value:
+        typeof value === "boolean"
+          ? value
+          : Math.max(0, asNumber(value)),
+    };
+  });
+
+  const mapCosts = (list: unknown) =>
+    asArray(list).map((c) => {
+      const entry = asRecord(c) ?? {};
+      return {
+        itemId: asString(entry.itemId),
+        amount: Math.max(1, Math.floor(asNumber(entry.amount, 1))),
+      };
+    });
+
+  const mapYields = (list: unknown) =>
+    asArray(list).map((y) => {
+      const entry = asRecord(y) ?? {};
+      return {
+        itemId: asString(entry.itemId),
+        amount: Math.max(1, Math.floor(asNumber(entry.amount, 1))),
+        probability: Math.min(1, Math.max(0, asNumber(entry.probability, 1))),
+      };
+    });
+
+  const perTargetMutations = asArray(r.perTargetMutations).map((m) => {
+    const entry = asRecord(m) ?? {};
+    const value = entry.value;
+    return {
+      component: asString(entry.component),
+      action: asString(entry.action, "set") as AdvancedRecipe["perTargetMutations"][number]["action"],
+      value:
+        typeof value === "boolean"
+          ? value
+          : asNumber(value),
+    };
+  });
+
+  return {
+    id: asString(r.id, generateId()),
+    name: asString(r.name),
+    description: asString(r.description),
+    category: asString(r.category),
+    targetFilter: {
+      requireEntity: asString(targetFilterRaw.requireEntity),
+      conditions,
+      maxTargets: Math.max(1, Math.floor(asNumber(targetFilterRaw.maxTargets, 1))),
+    },
+    fixedCosts: mapCosts(r.fixedCosts),
+    fixedDuration: Math.max(0, asNumber(r.fixedDuration)),
+    perTargetCosts: mapCosts(r.perTargetCosts),
+    perTargetDuration: Math.max(0, asNumber(r.perTargetDuration)),
+    fixedYields: mapYields(r.fixedYields),
+    perTargetYields: mapYields(r.perTargetYields),
+    perTargetMutations,
+  };
+}
+
 export function migrateState(raw: unknown): AppState | null {
   const base = createInitialState();
   const record = asRecord(raw);
@@ -134,6 +228,11 @@ export function migrateState(raw: unknown): AppState | null {
   const customFieldDefs = asArray(record.customFieldDefs)
     .map(migrateCustomFieldDef)
     .filter((d): d is CustomFieldDef => d !== null);
+  const entityComponentDefs = asArray(record.entityComponentDefs)
+    .map(migrateEntityComponentDef)
+    .filter((d): d is EntityComponentDef => d !== null);
+  const entities = asArray(record.entities).map(migrateEntity);
+  const advancedRecipes = asArray(record.advancedRecipes).map(migrateAdvancedRecipe);
 
   const migrated: AppState = {
     version: 1,
@@ -146,11 +245,17 @@ export function migrateState(raw: unknown): AppState | null {
       recipes: categories
         ? asArray(categories.recipes).map(String)
         : base.categories.recipes,
+      entities: categories
+        ? asArray(categories.entities).map(String)
+        : base.categories.entities,
     },
     customFieldDefs,
+    entityComponentDefs,
     items,
     buildings,
     recipes,
+    entities,
+    advancedRecipes,
   };
 
   const parsed = appStateSchema.safeParse(migrated);

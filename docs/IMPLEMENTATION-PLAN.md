@@ -10,12 +10,13 @@
 - The basic premiss is that items are transformed into other items using certain recipes, that are executed at specific buildings
 
 ## Features
-- 5 main horizontal tabs. One small for creating categories, One for items, one for buildings, one for recipes, and one for visualizing more complex chains of recipes
+- 7 main horizontal tabs: categories, items, buildings, recipes, entities, advanced recipes, and visualization
 
 - The top tab, for categories, should have 
-  - 4 buttons, to create a new category of items, workers, buildings and recipes
-  - 4 scroll lists, below each button, with the categories of items, workers buildings and recipes already added, with the possibility of manually deleting each
-  - A category (either of Items, Workers, Buildings or Recipes) is just a String, that is just saved and can be chosen when later defining items and recipes
+  - 5 columns to create categories for items, workers, buildings, recipes, and entities
+  - Scroll lists below each with delete per entry
+  - A section for entity component definitions (numerical with min/max/default, or boolean with default) with JSON import/export
+  - A category is just a String saved and chosen when defining entities, items, buildings, and recipes
 
 - The second tab, on Items, should be split in 2 vertically:
   - On the left, there should be a scroll list of all the items already added. It should naturally start as an empty list. There should be a button on top of the list with "+" to add another item. Make the item cards from the list take up few vertical space on the Clicking on one item from the list enables editing it, and makes it highlighted in the list.
@@ -28,9 +29,13 @@
 - Likewise, the fourth tab, on recipes, should be split like the other 2 tabs.
 - Recipes have a certain number of inputs and outputs (ingredients and outputs). These are Items. When editing, the default should be 1 ingredient and 1 output, with a button to add more of each. For each ingredient in the recipe ("ingredient_list") there is a dropdown select "item" field and an "ammount" (int). The output ("output_list") is simillar, but each entry has a "item", "amount" and "probability" fields. There is also a "duration" tag (in seconds). Recipes also have "name", "description" and "category" (from recipe categories).
 
+- The fifth tab, entities, models crops in fields or animals in pens. Master-detail layout with JSON import/export. Fields: name, description, category (entity categories), weight, volume, and per-entity component values. Component schemas are defined globally (categories tab or entity tab) as numerical (default, min, max) or boolean (default).
+
+- The sixth tab, advanced recipes, extends normal recipes for building/entity manipulation. Fields: name, description, category; `targetFilter` (`requireEntity`, `conditions` with component/operator/value, `maxTargets`); `fixedCosts`, `fixedDuration`, `perTargetCosts`, `perTargetDuration`; `fixedYields`, `perTargetYields` (item + amount + probability); `perTargetMutations` (component, action add/subtract/set, value). Conditions and mutations use entity component keys; operators differ for numerical vs boolean components.
+
 - The last tab, for visualizing complex chains, is split in two: item panel (left) and building panel (right). Each has a searchable selector and read-only info. Items show recipes that produce/use the item; buildings show runnable recipes (matched by recipe category). Recipe lines use monospace format `10xFLO+1xWAT@BAK->2xBRE (36000s)` with clickable tickers.
 
-- [DOWNLOAD TO JSON] In each of the 4 tabs (the categories tab, the Items, Buildings and Recipes tabs) should be an option to download each of that tabs' contents into a JSON file. On click, open the traditional download popup to download a file from the web. When downloading the categories, each (Item, Worker, Recipe and Building) generate their own json file. The saved Items get bundled into a list in json format, and downloaded into a single file. Same for Buildings and Recipes.
+- [DOWNLOAD TO JSON] Categories, items, buildings, recipes, entities, and advanced recipes tabs each support JSON download. Category downloads produce one file per category type plus entity-components.json.
 
 - [LOAD FROM JSON] Similarly, each tab should have an option to load from a presaved JSON. This opens a classic file selector window or just by dragging and dropping a file into the "Load ___" button area. 
 - Upon uploading a file, you should prompt the user if they way to overwrite the already saved information. If they agree, the data from the json is written to LocalStorage, and displayed in the appropriate lists. Load one file at a time. If there are custom fields in any of the uploaded lists, find them add them as well, and populate the "Edit Item" fields accordingly.
@@ -57,12 +62,16 @@ Single LocalStorage key (`pcp-app-state-v1`) holding the full app state blob:
     "items": ["Raw", "Processed"],
     "workers": ["General"],
     "buildings": ["Production"],
-    "recipes": ["Smelting"]
+    "recipes": ["Smelting"],
+    "entities": ["Crop", "Livestock"]
   },
   "customFieldDefs": [{ "key": "rarity", "type": "string" }],
+  "entityComponentDefs": [{ "key": "hp", "type": "numerical", "defaultValue": 100, "min": 0, "max": 100 }],
   "items": [],
   "buildings": [],
-  "recipes": []
+  "recipes": [],
+  "entities": [],
+  "advancedRecipes": []
 }
 ```
 
@@ -73,6 +82,12 @@ Single LocalStorage key (`pcp-app-state-v1`) holding the full app state blob:
 **Building**: `id`, `name`, `ticker` (3 chars, unique), `description`, `category`, `buildingCost[]`, `recipesEnabled[]`, `craftingSpeed`, `workforce[]`, `storageWeight`, `storageVolume`
 
 **Recipe**: `id`, `name`, `description`, `category`, `duration`, `ingredients[]`, `outputs[]` (outputs include `probability`)
+
+**Entity**: `id`, `name`, `description`, `category`, `volume`, `weight`, `componentValues` (record keyed by component def)
+
+**EntityComponentDef**: `key`, `type` (`numerical` | `boolean`); numerical adds `defaultValue`, `min`, `max`; boolean adds `defaultValue`
+
+**AdvancedRecipe**: base fields plus `targetFilter`, `fixedCosts`, `fixedDuration`, `perTargetCosts`, `perTargetDuration`, `fixedYields`, `perTargetYields`, `perTargetMutations`
 
 ### Persistence behavior
 - Auto-save: debounced (~300ms) to LocalStorage; imports flush immediately
@@ -88,6 +103,32 @@ Single LocalStorage key (`pcp-app-state-v1`) holding the full app state blob:
 {
   "customFieldDefs": [{ "key": "rarity", "type": "string" }],
   "items": [{ "id": "...", "name": "Iron Ore", "ticker": "IRO" }]
+}
+```
+
+**entities.json**:
+```json
+{
+  "entityComponentDefs": [{ "key": "hp", "type": "numerical", "defaultValue": 100, "min": 0, "max": 100 }],
+  "entities": [{ "id": "...", "name": "Wheat", "category": "Crop", "componentValues": { "hp": 80 } }]
+}
+```
+
+**advanced-recipes.json**:
+```json
+{
+  "advancedRecipes": [{
+    "id": "...",
+    "name": "Shear sheep",
+    "targetFilter": { "requireEntity": "...", "conditions": [], "maxTargets": 5 },
+    "fixedCosts": [],
+    "fixedDuration": 0,
+    "perTargetCosts": [{ "itemId": "...", "amount": 1 }],
+    "perTargetDuration": 30,
+    "fixedYields": [],
+    "perTargetYields": [{ "itemId": "...", "amount": 2, "probability": 1 }],
+    "perTargetMutations": [{ "component": "shear-ready", "action": "set", "value": false }]
+  }]
 }
 ```
 
@@ -122,7 +163,7 @@ src/
 ├── components/ui/    shadcn primitives
 ├── components/shared/  MasterDetailLayout, EntityList, SearchableSelect, ImportExportBar
 ├── domain/           types, Zod schemas, defaults
-├── features/         categories, items, buildings, recipes, import-export
+├── features/         categories, items, buildings, recipes, entities, advanced-recipes, import-export
 ├── storage/          StorageAdapter + LocalStorageAdapter
 ├── store/            Zustand app store
 └── lib/              utils (id gen, download blob, parse file)
@@ -143,6 +184,8 @@ src/
 | 4 | Recipes tab |
 | 5 | Polish (mobile, empty states, README) |
 | 6 | Visualization tab — item/building panels, recipe lines |
+| 7 | Entities tab — component defs, entity CRUD, JSON I/O |
+| 8 | Advanced recipes tab — target filters, costs/yields/mutations |
 
 ## Upcoming features
 - drag and change order of the lists

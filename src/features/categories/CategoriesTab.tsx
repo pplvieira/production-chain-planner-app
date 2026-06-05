@@ -13,6 +13,7 @@ import {
   CATEGORY_LABELS,
   type CategoryType,
 } from "@/domain/schemas";
+import { EntityComponentDefsSection } from "@/components/shared/EntityComponentDefsSection";
 import { parseCategoryImport } from "@/features/import-export/parseImport";
 import { useAppStore } from "@/store/appStore";
 
@@ -21,6 +22,7 @@ const CATEGORY_TYPES: CategoryType[] = [
   "workers",
   "buildings",
   "recipes",
+  "entities",
 ];
 
 function CategoryColumn({ type }: { type: CategoryType }) {
@@ -112,28 +114,43 @@ function CategoryColumn({ type }: { type: CategoryType }) {
 }
 
 export function CategoriesTab() {
+  const entityComponentDefs = useAppStore((s) => s.entityComponentDefs);
+  const addEntityComponentDef = useAppStore((s) => s.addEntityComponentDef);
+  const removeEntityComponentDef = useAppStore((s) => s.removeEntityComponentDef);
+  const setEntityComponentDefs = useAppStore((s) => s.setEntityComponentDefs);
+
   const exportAll = () => {
-    const categories = useAppStore.getState().categories;
+    const state = useAppStore.getState();
     for (const type of CATEGORY_TYPES) {
-      downloadJson(CATEGORY_FILE_NAMES[type], categories[type]);
+      downloadJson(CATEGORY_FILE_NAMES[type], state.categories[type]);
     }
+    downloadJson("entity-components.json", {
+      entityComponentDefs: state.entityComponentDefs,
+    });
   };
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">
-          Create category labels used when defining items, buildings, and recipes.
+          Create category labels used when defining items, buildings, entities,
+          and recipes.
         </p>
         <Button variant="outline" onClick={exportAll}>
           Download all categories
         </Button>
       </div>
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5">
         {CATEGORY_TYPES.map((type) => (
           <CategoryColumn key={type} type={type} />
         ))}
       </div>
+      <EntityComponentDefsSection
+        defs={entityComponentDefs}
+        onAdd={addEntityComponentDef}
+        onRemove={removeEntityComponentDef}
+        onReplace={setEntityComponentDefs}
+      />
     </div>
   );
 }

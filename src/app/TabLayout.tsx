@@ -11,7 +11,7 @@ export function TabLayout() {
             Production Chain Planner
           </h1>
           <p className="text-sm text-muted-foreground">
-            Plan items, buildings, and recipes for your game
+            Plan items, buildings, entities, and recipes for your game
           </p>
         </div>
         <nav className="mx-auto max-w-7xl px-4 pb-3">

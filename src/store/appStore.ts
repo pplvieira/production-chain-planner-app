@@ -1,14 +1,19 @@
 import { create } from "zustand";
 import {
+  createDefaultAdvancedRecipe,
   createDefaultBuilding,
+  createDefaultEntity,
   createDefaultItem,
   createDefaultRecipe,
   createInitialState,
+  type AdvancedRecipe,
   type AppState,
   type Building,
   type Categories,
   type CategoryType,
   type CustomFieldDef,
+  type Entity,
+  type EntityComponentDef,
   type Item,
   type Recipe,
 } from "@/domain/schemas";
@@ -26,6 +31,10 @@ interface AppStore extends AppState {
   addCustomFieldDef: (def: CustomFieldDef) => void;
   setCustomFieldDefs: (defs: CustomFieldDef[]) => void;
 
+  addEntityComponentDef: (def: EntityComponentDef) => void;
+  removeEntityComponentDef: (key: string) => void;
+  setEntityComponentDefs: (defs: EntityComponentDef[]) => void;
+
   addItem: (item: Item) => void;
   updateItem: (item: Item) => void;
   removeItem: (id: string) => void;
@@ -40,6 +49,19 @@ interface AppStore extends AppState {
   updateRecipe: (recipe: Recipe) => void;
   removeRecipe: (id: string) => void;
   setRecipes: (recipes: Recipe[]) => void;
+
+  addEntity: (entity: Entity) => void;
+  updateEntity: (entity: Entity) => void;
+  removeEntity: (id: string) => void;
+  setEntities: (
+    entities: Entity[],
+    entityComponentDefs?: EntityComponentDef[],
+  ) => void;
+
+  addAdvancedRecipe: (recipe: AdvancedRecipe) => void;
+  updateAdvancedRecipe: (recipe: AdvancedRecipe) => void;
+  removeAdvancedRecipe: (id: string) => void;
+  setAdvancedRecipes: (recipes: AdvancedRecipe[]) => void;
 }
 
 let persistTimer: ReturnType<typeof setTimeout> | undefined;
@@ -61,9 +83,12 @@ function snapshot(state: AppStore): AppState {
     version: state.version,
     categories: state.categories,
     customFieldDefs: state.customFieldDefs,
+    entityComponentDefs: state.entityComponentDefs,
     items: state.items,
     buildings: state.buildings,
     recipes: state.recipes,
+    entities: state.entities,
+    advancedRecipes: state.advancedRecipes,
   };
 }
 
@@ -146,6 +171,25 @@ export const useAppStore = create<AppStore>((set, get) => ({
     withPersist(set, get, { customFieldDefs: defs });
   },
 
+  addEntityComponentDef: (def) => {
+    if (get().entityComponentDefs.some((d) => d.key === def.key)) return;
+    withPersist(set, get, {
+      entityComponentDefs: [...get().entityComponentDefs, def],
+    });
+  },
+
+  removeEntityComponentDef: (key) => {
+    withPersist(set, get, {
+      entityComponentDefs: get().entityComponentDefs.filter(
+        (d) => d.key !== key,
+      ),
+    });
+  },
+
+  setEntityComponentDefs: (defs) => {
+    withPersist(set, get, { entityComponentDefs: defs }, true);
+  },
+
   addItem: (item) => {
     withPersist(set, get, { items: [...get().items, item] });
   },
@@ -210,6 +254,59 @@ export const useAppStore = create<AppStore>((set, get) => ({
   setRecipes: (recipes) => {
     withPersist(set, get, { recipes }, true);
   },
+
+  addEntity: (entity) => {
+    withPersist(set, get, { entities: [...get().entities, entity] });
+  },
+
+  updateEntity: (entity) => {
+    withPersist(set, get, {
+      entities: get().entities.map((e) => (e.id === entity.id ? entity : e)),
+    });
+  },
+
+  removeEntity: (id) => {
+    withPersist(set, get, {
+      entities: get().entities.filter((e) => e.id !== id),
+    });
+  },
+
+  setEntities: (entities, entityComponentDefs) => {
+    withPersist(set, get, {
+      entities,
+      ...(entityComponentDefs ? { entityComponentDefs } : {}),
+    }, true);
+  },
+
+  addAdvancedRecipe: (recipe) => {
+    withPersist(set, get, {
+      advancedRecipes: [...get().advancedRecipes, recipe],
+    });
+  },
+
+  updateAdvancedRecipe: (recipe) => {
+    withPersist(set, get, {
+      advancedRecipes: get().advancedRecipes.map((r) =>
+        r.id === recipe.id ? recipe : r,
+      ),
+    });
+  },
+
+  removeAdvancedRecipe: (id) => {
+    withPersist(set, get, {
+      advancedRecipes: get().advancedRecipes.filter((r) => r.id !== id),
+    });
+  },
+
+  setAdvancedRecipes: (recipes) => {
+    withPersist(set, get, { advancedRecipes: recipes }, true);
+  },
 }));
 
-export { createDefaultItem, createDefaultBuilding, createDefaultRecipe };
+export {
+  createDefaultItem,
+  createDefaultBuilding,
+  createDefaultRecipe,
+  createDefaultEntity,
+  createDefaultAdvancedRecipe,
+};

@@ -3,7 +3,9 @@ import { Label } from "@/components/ui/label";
 import { SearchableSelect } from "@/components/shared/SearchableSelect";
 import { RecipeLineList } from "@/features/visualization/RecipeLineList";
 import {
+  advancedRecipesRunnableInBuilding,
   buildItemMap,
+  expandAdvancedRecipeLines,
   expandRecipeLines,
   recipesRunnableInBuilding,
 } from "@/features/visualization/recipeFormat";
@@ -32,14 +34,20 @@ export function BuildingVisualizationPanel({
   const items = useAppStore((s) => s.items);
   const buildings = useAppStore((s) => s.buildings);
   const recipes = useAppStore((s) => s.recipes);
+  const advancedRecipes = useAppStore((s) => s.advancedRecipes);
 
   const building = buildings.find((b) => b.id === selectedBuildingId) ?? null;
   const itemMap = buildItemMap(items);
 
   const runnable = building
-    ? recipesRunnableInBuilding(building, recipes).flatMap((r) =>
-        expandRecipeLines(r, [building], itemMap),
-      )
+    ? [
+        ...recipesRunnableInBuilding(building, recipes).flatMap((r) =>
+          expandRecipeLines(r, [building], itemMap),
+        ),
+        ...advancedRecipesRunnableInBuilding(building, advancedRecipes).flatMap(
+          (r) => expandAdvancedRecipeLines(r, [building], itemMap),
+        ),
+      ]
     : [];
 
   const costSummary = building

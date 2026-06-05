@@ -3,7 +3,10 @@ import { Label } from "@/components/ui/label";
 import { SearchableSelect } from "@/components/shared/SearchableSelect";
 import { RecipeLineList } from "@/features/visualization/RecipeLineList";
 import {
+  advancedRecipesProducingItem,
+  advancedRecipesUsingItem,
   buildItemMap,
+  expandAdvancedRecipeLines,
   expandRecipeLines,
   recipesProducingItem,
   recipesUsingItem,
@@ -33,21 +36,32 @@ export function ItemVisualizationPanel({
   const items = useAppStore((s) => s.items);
   const buildings = useAppStore((s) => s.buildings);
   const recipes = useAppStore((s) => s.recipes);
+  const advancedRecipes = useAppStore((s) => s.advancedRecipes);
   const customFieldDefs = useAppStore((s) => s.customFieldDefs);
 
   const item = items.find((i) => i.id === selectedItemId) ?? null;
   const itemMap = buildItemMap(items);
 
   const produces = item
-    ? recipesProducingItem(item.id, recipes).flatMap((r) =>
-        expandRecipeLines(r, buildings, itemMap),
-      )
+    ? [
+        ...recipesProducingItem(item.id, recipes).flatMap((r) =>
+          expandRecipeLines(r, buildings, itemMap),
+        ),
+        ...advancedRecipesProducingItem(item.id, advancedRecipes).flatMap(
+          (r) => expandAdvancedRecipeLines(r, buildings, itemMap),
+        ),
+      ]
     : [];
 
   const uses = item
-    ? recipesUsingItem(item.id, recipes).flatMap((r) =>
-        expandRecipeLines(r, buildings, itemMap),
-      )
+    ? [
+        ...recipesUsingItem(item.id, recipes).flatMap((r) =>
+          expandRecipeLines(r, buildings, itemMap),
+        ),
+        ...advancedRecipesUsingItem(item.id, advancedRecipes).flatMap((r) =>
+          expandAdvancedRecipeLines(r, buildings, itemMap),
+        ),
+      ]
     : [];
 
   return (
