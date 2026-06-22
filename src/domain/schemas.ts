@@ -12,12 +12,46 @@ export type CustomFieldDef = z.infer<typeof customFieldDefSchema>;
 
 export const categoriesSchema = z.object({
   items: z.array(z.string()),
-  workers: z.array(z.string()),
+  labor: z.array(z.string()),
   buildings: z.array(z.string()),
   recipes: z.array(z.string()),
   entities: z.array(z.string()),
 });
 export type Categories = z.infer<typeof categoriesSchema>;
+
+export const laborCategoryEntrySchema = z.object({
+  laborCategory: z.string(),
+  amount: z.number().positive(),
+});
+export type LaborCategoryEntry = z.infer<typeof laborCategoryEntrySchema>;
+
+export const workerLaborCategoryEntrySchema = z.object({
+  laborCategory: z.string(),
+  proficiency: z.number().positive(),
+});
+export type WorkerLaborCategoryEntry = z.infer<
+  typeof workerLaborCategoryEntrySchema
+>;
+
+export const workerUpkeepEntrySchema = z.object({
+  itemId: z.string(),
+  amount: z.number().positive(),
+});
+export type WorkerUpkeepEntry = z.infer<typeof workerUpkeepEntrySchema>;
+
+export const workerSchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  idLinkedToName: z.boolean(),
+  description: z.string(),
+  workingHours: z.number().positive(),
+  sleepingHours: z.number().positive(),
+  walkingSpeed: z.number().positive(),
+  cargoHold: z.number().nonnegative(),
+  laborCategories: z.array(workerLaborCategoryEntrySchema),
+  dailyUpkeep: z.array(workerUpkeepEntrySchema),
+});
+export type Worker = z.infer<typeof workerSchema>;
 
 export const ENTITY_COMPONENT_TYPES = ["numerical", "boolean"] as const;
 export const entityComponentTypeSchema = z.enum(ENTITY_COMPONENT_TYPES);
@@ -51,8 +85,9 @@ export const entityComponentDefSchema = z
 export type EntityComponentDef = z.infer<typeof entityComponentDefSchema>;
 
 export const entitySchema = z.object({
-  id: z.string(),
+  id: z.string().min(1),
   name: z.string(),
+  idLinkedToName: z.boolean(),
   description: z.string(),
   category: z.string(),
   volume: z.number().nonnegative(),
@@ -103,8 +138,9 @@ export const perTargetMutationSchema = z.object({
 export type PerTargetMutation = z.infer<typeof perTargetMutationSchema>;
 
 export const itemSchema = z.object({
-  id: z.string(),
+  id: z.string().min(1),
   name: z.string(),
+  idLinkedToName: z.boolean(),
   ticker: z.string().length(3),
   description: z.string(),
   category: z.string(),
@@ -125,22 +161,18 @@ export const buildingCostSchema = z.object({
 });
 export type BuildingCost = z.infer<typeof buildingCostSchema>;
 
-export const workforceEntrySchema = z.object({
-  workerCategory: z.string(),
-  amount: z.number().int().positive(),
-});
-export type WorkforceEntry = z.infer<typeof workforceEntrySchema>;
-
 export const buildingSchema = z.object({
-  id: z.string(),
+  id: z.string().min(1),
   name: z.string(),
+  idLinkedToName: z.boolean(),
   ticker: z.string().length(3),
   description: z.string(),
   category: z.string(),
   buildingCost: z.array(buildingCostSchema),
+  constructionLabor: z.array(laborCategoryEntrySchema),
   recipesEnabled: z.array(z.string()),
   craftingSpeed: z.number().positive(),
-  workforce: z.array(workforceEntrySchema),
+  workerLimit: z.number().int().nonnegative(),
   storageWeight: z.number().nonnegative(),
   storageVolume: z.number().nonnegative(),
 });
@@ -160,19 +192,22 @@ export const recipeOutputSchema = z.object({
 export type RecipeOutput = z.infer<typeof recipeOutputSchema>;
 
 export const recipeSchema = z.object({
-  id: z.string(),
+  id: z.string().min(1),
   name: z.string(),
+  idLinkedToName: z.boolean(),
   description: z.string(),
   category: z.string(),
   duration: z.number().nonnegative(),
   ingredients: z.array(recipeIngredientSchema).min(1),
   outputs: z.array(recipeOutputSchema).min(1),
+  laborRequirements: z.array(laborCategoryEntrySchema),
 });
 export type Recipe = z.infer<typeof recipeSchema>;
 
 export const advancedRecipeSchema = z.object({
-  id: z.string(),
+  id: z.string().min(1),
   name: z.string(),
+  idLinkedToName: z.boolean(),
   description: z.string(),
   category: z.string(),
   targetFilter: targetFilterSchema,
@@ -183,6 +218,8 @@ export const advancedRecipeSchema = z.object({
   fixedYields: z.array(recipeOutputSchema),
   perTargetYields: z.array(recipeOutputSchema),
   perTargetMutations: z.array(perTargetMutationSchema),
+  fixedLabor: z.array(laborCategoryEntrySchema),
+  perTargetLabor: z.array(laborCategoryEntrySchema),
 });
 export type AdvancedRecipe = z.infer<typeof advancedRecipeSchema>;
 
@@ -194,6 +231,7 @@ export const appStateSchema = z.object({
   items: z.array(itemSchema),
   buildings: z.array(buildingSchema),
   recipes: z.array(recipeSchema),
+  workers: z.array(workerSchema),
   entities: z.array(entitySchema),
   advancedRecipes: z.array(advancedRecipeSchema),
 });
@@ -214,6 +252,10 @@ export const recipesExportSchema = z.object({
   recipes: z.array(recipeSchema),
 });
 
+export const workersExportSchema = z.object({
+  workers: z.array(workerSchema),
+});
+
 export const entitiesExportSchema = z.object({
   entityComponentDefs: z.array(entityComponentDefSchema),
   entities: z.array(entitySchema),
@@ -227,7 +269,7 @@ export type CategoryType = keyof Categories;
 
 export const CATEGORY_LABELS: Record<CategoryType, string> = {
   items: "Item",
-  workers: "Worker",
+  labor: "Labor",
   buildings: "Building",
   recipes: "Recipe",
   entities: "Entity",
@@ -235,16 +277,17 @@ export const CATEGORY_LABELS: Record<CategoryType, string> = {
 
 export const CATEGORY_FILE_NAMES: Record<CategoryType, string> = {
   items: "item-categories.json",
-  workers: "worker-categories.json",
+  labor: "labor-categories.json",
   buildings: "building-categories.json",
   recipes: "recipe-categories.json",
   entities: "entity-categories.json",
 };
 
-export function createDefaultItem(id: string): Item {
+export function createDefaultItem(id = "untitled"): Item {
   return {
     id,
     name: "",
+    idLinkedToName: true,
     ticker: "",
     description: "",
     category: "",
@@ -257,38 +300,58 @@ export function createDefaultItem(id: string): Item {
   };
 }
 
-export function createDefaultBuilding(id: string): Building {
+export function createDefaultBuilding(id = "untitled"): Building {
   return {
     id,
     name: "",
+    idLinkedToName: true,
     ticker: "",
     description: "",
     category: "",
     buildingCost: [{ itemId: "", amount: 1 }],
+    constructionLabor: [],
     recipesEnabled: [],
     craftingSpeed: 1,
-    workforce: [{ workerCategory: "", amount: 1 }],
+    workerLimit: 0,
     storageWeight: 0,
     storageVolume: 0,
   };
 }
 
-export function createDefaultRecipe(id: string): Recipe {
+export function createDefaultRecipe(id = "untitled"): Recipe {
   return {
     id,
     name: "",
+    idLinkedToName: true,
     description: "",
     category: "",
     duration: 0,
     ingredients: [{ itemId: "", amount: 1 }],
     outputs: [{ itemId: "", amount: 1, probability: 1 }],
+    laborRequirements: [],
   };
 }
 
-export function createDefaultEntity(id: string): Entity {
+export function createDefaultWorker(id = "untitled"): Worker {
   return {
     id,
     name: "",
+    idLinkedToName: true,
+    description: "",
+    workingHours: 8,
+    sleepingHours: 8,
+    walkingSpeed: 5,
+    cargoHold: 30,
+    laborCategories: [],
+    dailyUpkeep: [],
+  };
+}
+
+export function createDefaultEntity(id = "untitled"): Entity {
+  return {
+    id,
+    name: "",
+    idLinkedToName: true,
     description: "",
     category: "",
     volume: 0,
@@ -297,10 +360,11 @@ export function createDefaultEntity(id: string): Entity {
   };
 }
 
-export function createDefaultAdvancedRecipe(id: string): AdvancedRecipe {
+export function createDefaultAdvancedRecipe(id = "untitled"): AdvancedRecipe {
   return {
     id,
     name: "",
+    idLinkedToName: true,
     description: "",
     category: "",
     targetFilter: {
@@ -315,6 +379,8 @@ export function createDefaultAdvancedRecipe(id: string): AdvancedRecipe {
     fixedYields: [],
     perTargetYields: [],
     perTargetMutations: [],
+    fixedLabor: [],
+    perTargetLabor: [],
   };
 }
 
@@ -323,7 +389,7 @@ export function createInitialState(): AppState {
     version: 1,
     categories: {
       items: [],
-      workers: [],
+      labor: [],
       buildings: [],
       recipes: [],
       entities: [],
@@ -333,6 +399,7 @@ export function createInitialState(): AppState {
     items: [],
     buildings: [],
     recipes: [],
+    workers: [],
     entities: [],
     advancedRecipes: [],
   };

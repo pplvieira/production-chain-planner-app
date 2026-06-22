@@ -5,6 +5,7 @@ import {
   createDefaultEntity,
   createDefaultItem,
   createDefaultRecipe,
+  createDefaultWorker,
   createInitialState,
   type AdvancedRecipe,
   type AppState,
@@ -16,8 +17,14 @@ import {
   type EntityComponentDef,
   type Item,
   type Recipe,
+  type Worker,
 } from "@/domain/schemas";
 import { localStorageAdapter } from "@/storage/localStorageAdapter";
+import { notifyError } from "@/store/toastStore";
+import {
+  remapEntityIdInState,
+  remapItemIdInState,
+} from "@/lib/remapReferences";
 
 interface AppStore extends AppState {
   hydrated: boolean;
@@ -36,22 +43,27 @@ interface AppStore extends AppState {
   setEntityComponentDefs: (defs: EntityComponentDef[]) => void;
 
   addItem: (item: Item) => void;
-  updateItem: (item: Item) => void;
+  updateItem: (previousId: string, item: Item) => void;
   removeItem: (id: string) => void;
   setItems: (items: Item[], customFieldDefs?: CustomFieldDef[]) => void;
 
   addBuilding: (building: Building) => void;
-  updateBuilding: (building: Building) => void;
+  updateBuilding: (previousId: string, building: Building) => void;
   removeBuilding: (id: string) => void;
   setBuildings: (buildings: Building[]) => void;
 
   addRecipe: (recipe: Recipe) => void;
-  updateRecipe: (recipe: Recipe) => void;
+  updateRecipe: (previousId: string, recipe: Recipe) => void;
   removeRecipe: (id: string) => void;
   setRecipes: (recipes: Recipe[]) => void;
 
+  addWorker: (worker: Worker) => void;
+  updateWorker: (previousId: string, worker: Worker) => void;
+  removeWorker: (id: string) => void;
+  setWorkers: (workers: Worker[]) => void;
+
   addEntity: (entity: Entity) => void;
-  updateEntity: (entity: Entity) => void;
+  updateEntity: (previousId: string, entity: Entity) => void;
   removeEntity: (id: string) => void;
   setEntities: (
     entities: Entity[],
@@ -59,7 +71,7 @@ interface AppStore extends AppState {
   ) => void;
 
   addAdvancedRecipe: (recipe: AdvancedRecipe) => void;
-  updateAdvancedRecipe: (recipe: AdvancedRecipe) => void;
+  updateAdvancedRecipe: (previousId: string, recipe: AdvancedRecipe) => void;
   removeAdvancedRecipe: (id: string) => void;
   setAdvancedRecipes: (recipes: AdvancedRecipe[]) => void;
 }
@@ -73,9 +85,20 @@ function schedulePersist(state: AppState) {
   }, 300);
 }
 
-export function flushPersist(state: AppState) {
+export function flushPersist(state: AppState): boolean {
   clearTimeout(persistTimer);
-  localStorageAdapter.save(state);
+  try {
+    localStorageAdapter.save(state);
+    return true;
+  } catch (error) {
+    notifyError(
+      error instanceof Error
+        ? `Failed to save data: ${error.message}`
+        : "Failed to save data to browser storage.",
+      { scrollable: true },
+    );
+    return false;
+  }
 }
 
 function snapshot(state: AppStore): AppState {
@@ -87,9 +110,39 @@ function snapshot(state: AppStore): AppState {
     items: state.items,
     buildings: state.buildings,
     recipes: state.recipes,
+    workers: state.workers,
     entities: state.entities,
     advancedRecipes: state.advancedRecipes,
   };
+}
+
+export function getAppStateSnapshot(): AppState {
+  return snapshot(useAppStore.getState());
+}
+
+function persistAppState(
+  set: (
+    partial:
+      | Partial<AppStore>
+      | ((state: AppStore) => Partial<AppStore>),
+  ) => void,
+  state: AppState,
+  immediate = false,
+) {
+  set({ ...state, hydrated: true });
+  if (immediate) {
+    flushPersist(state);
+  } else {
+    schedulePersist(state);
+  }
+}
+
+function replaceInList<T extends { id: string }>(
+  list: T[],
+  previousId: string,
+  next: T,
+): T[] {
+  return list.map((entry) => (entry.id === previousId ? next : entry));
 }
 
 function withPersist(
@@ -125,8 +178,9 @@ export const useAppStore = create<AppStore>((set, get) => ({
   },
 
   replaceState: (state) => {
-    set({ ...state, hydrated: true });
-    flushPersist(state);
+    const next = structuredClone(state);
+    set({ ...next, hydrated: true });
+    flushPersist(next);
   },
 
   addCategory: (type, name) => {
@@ -194,10 +248,13 @@ export const useAppStore = create<AppStore>((set, get) => ({
     withPersist(set, get, { items: [...get().items, item] });
   },
 
-  updateItem: (item) => {
-    withPersist(set, get, {
-      items: get().items.map((i) => (i.id === item.id ? item : i)),
-    });
+  updateItem: (previousId, item) => {
+    let state = snapshot(get());
+    if (previousId !== item.id) {
+      state = remapItemIdInState(state, previousId, item.id);
+    }
+    state.items = replaceInList(state.items, previousId, item);
+    persistAppState(set, state);
   },
 
   removeItem: (id) => {
@@ -217,12 +274,10 @@ export const useAppStore = create<AppStore>((set, get) => ({
     withPersist(set, get, { buildings: [...get().buildings, building] });
   },
 
-  updateBuilding: (building) => {
-    withPersist(set, get, {
-      buildings: get().buildings.map((b) =>
-        b.id === building.id ? building : b,
-      ),
-    });
+  updateBuilding: (previousId, building) => {
+    const state = snapshot(get());
+    state.buildings = replaceInList(state.buildings, previousId, building);
+    persistAppState(set, state);
   },
 
   removeBuilding: (id) => {
@@ -239,10 +294,10 @@ export const useAppStore = create<AppStore>((set, get) => ({
     withPersist(set, get, { recipes: [...get().recipes, recipe] });
   },
 
-  updateRecipe: (recipe) => {
-    withPersist(set, get, {
-      recipes: get().recipes.map((r) => (r.id === recipe.id ? recipe : r)),
-    });
+  updateRecipe: (previousId, recipe) => {
+    const state = snapshot(get());
+    state.recipes = replaceInList(state.recipes, previousId, recipe);
+    persistAppState(set, state);
   },
 
   removeRecipe: (id) => {
@@ -255,14 +310,37 @@ export const useAppStore = create<AppStore>((set, get) => ({
     withPersist(set, get, { recipes }, true);
   },
 
+  addWorker: (worker) => {
+    withPersist(set, get, { workers: [...get().workers, worker] });
+  },
+
+  updateWorker: (previousId, worker) => {
+    const state = snapshot(get());
+    state.workers = replaceInList(state.workers, previousId, worker);
+    persistAppState(set, state);
+  },
+
+  removeWorker: (id) => {
+    withPersist(set, get, {
+      workers: get().workers.filter((w) => w.id !== id),
+    });
+  },
+
+  setWorkers: (workers) => {
+    withPersist(set, get, { workers }, true);
+  },
+
   addEntity: (entity) => {
     withPersist(set, get, { entities: [...get().entities, entity] });
   },
 
-  updateEntity: (entity) => {
-    withPersist(set, get, {
-      entities: get().entities.map((e) => (e.id === entity.id ? entity : e)),
-    });
+  updateEntity: (previousId, entity) => {
+    let state = snapshot(get());
+    if (previousId !== entity.id) {
+      state = remapEntityIdInState(state, previousId, entity.id);
+    }
+    state.entities = replaceInList(state.entities, previousId, entity);
+    persistAppState(set, state);
   },
 
   removeEntity: (id) => {
@@ -284,12 +362,14 @@ export const useAppStore = create<AppStore>((set, get) => ({
     });
   },
 
-  updateAdvancedRecipe: (recipe) => {
-    withPersist(set, get, {
-      advancedRecipes: get().advancedRecipes.map((r) =>
-        r.id === recipe.id ? recipe : r,
-      ),
-    });
+  updateAdvancedRecipe: (previousId, recipe) => {
+    const state = snapshot(get());
+    state.advancedRecipes = replaceInList(
+      state.advancedRecipes,
+      previousId,
+      recipe,
+    );
+    persistAppState(set, state);
   },
 
   removeAdvancedRecipe: (id) => {
@@ -307,6 +387,7 @@ export {
   createDefaultItem,
   createDefaultBuilding,
   createDefaultRecipe,
+  createDefaultWorker,
   createDefaultEntity,
   createDefaultAdvancedRecipe,
 };

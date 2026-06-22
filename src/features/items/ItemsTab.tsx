@@ -6,10 +6,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { EntityList } from "@/components/shared/EntityList";
-import {
-  downloadJson,
-  ImportExportBar,
-} from "@/components/shared/ImportExportBar";
+import { EntityIdFields } from "@/components/shared/EntityIdFields";
+import { ImportExportBar } from "@/components/shared/ImportExportBar";
 import { MasterDetailLayout } from "@/components/shared/MasterDetailLayout";
 import { SearchableSelect } from "@/components/shared/SearchableSelect";
 import {
@@ -19,20 +17,13 @@ import {
   type FieldType,
   type Item,
 } from "@/domain/schemas";
-import { parseItemsImport } from "@/features/import-export/parseImport";
-import { generateId } from "@/lib/utils";
+import { downloadDataTypeExport } from "@/features/import-export/dataTypes";
+import { ensureUniqueId, validateEntityId } from "@/lib/entityId";
 import {
   createDefaultItem,
+  getAppStateSnapshot,
   useAppStore,
 } from "@/store/appStore";
-
-function mergeCustomFieldDefs(
-  existing: CustomFieldDef[],
-  incoming: CustomFieldDef[],
-): CustomFieldDef[] {
-  const keys = new Set(existing.map((d) => d.key));
-  return [...existing, ...incoming.filter((d) => !keys.has(d.key))];
-}
 
 export function ItemsTab() {
   const items = useAppStore((s) => s.items);
@@ -41,9 +32,9 @@ export function ItemsTab() {
   const addItem = useAppStore((s) => s.addItem);
   const updateItem = useAppStore((s) => s.updateItem);
   const removeItem = useAppStore((s) => s.removeItem);
-  const setItems = useAppStore((s) => s.setItems);
   const addCustomFieldDef = useAppStore((s) => s.addCustomFieldDef);
 
+  const [loadedId, setLoadedId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Item | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
@@ -54,9 +45,16 @@ export function ItemsTab() {
   useEffect(() => {
     if (selectedId) {
       const item = items.find((i) => i.id === selectedId);
-      setDraft(item ? { ...item, customFields: { ...item.customFields } } : null);
+      if (item) {
+        setDraft({ ...item, customFields: { ...item.customFields } });
+        setLoadedId(item.id);
+      } else {
+        setDraft(null);
+        setLoadedId(null);
+      }
     } else {
       setDraft(null);
+      setLoadedId(null);
     }
   }, [selectedId, items]);
 
@@ -66,21 +64,27 @@ export function ItemsTab() {
   }));
 
   const handleAdd = () => {
-    const item = createDefaultItem(generateId());
+    const id = ensureUniqueId("untitled", items.map((item) => item.id));
+    const item = createDefaultItem(id);
     addItem(item);
     setSelectedId(item.id);
     setStatus("New item created.");
   };
 
   const handleSave = () => {
-    if (!draft) return;
+    if (!draft || !loadedId) return;
     const normalized = {
       ...draft,
       ticker: draft.ticker.toUpperCase().slice(0, 3),
     };
+    const idError = validateEntityId(normalized.id, items, loadedId);
+    if (idError) {
+      setErrors([idError]);
+      return;
+    }
     const duplicateTicker = items.some(
       (i) =>
-        i.id !== normalized.id &&
+        i.id !== loadedId &&
         i.ticker.toUpperCase() === normalized.ticker &&
         normalized.ticker.length === 3,
     );
@@ -93,7 +97,11 @@ export function ItemsTab() {
       setErrors(["Ticker must be unique among items."]);
       return;
     }
-    updateItem(parsed.data);
+    updateItem(loadedId, parsed.data);
+    if (loadedId !== parsed.data.id) {
+      setSelectedId(parsed.data.id);
+    }
+    setLoadedId(parsed.data.id);
     setErrors([]);
     setStatus("Item saved.");
   };
@@ -162,14 +170,12 @@ export function ItemsTab() {
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="space-y-2">
-                    <Label htmlFor="item-name">Name</Label>
-                    <Input
-                      id="item-name"
-                      value={draft.name}
-                      onChange={(e) => updateDraft("name", e.target.value)}
-                    />
-                  </div>
+                  <EntityIdFields
+                    draft={draft}
+                    loadedId={loadedId ?? draft.id}
+                    siblingIds={items.map((item) => item.id)}
+                    onChange={setDraft}
+                  />
                   <div className="space-y-2">
                     <Label htmlFor="item-ticker">Ticker (3 letters)</Label>
                     <Input
@@ -374,33 +380,15 @@ export function ItemsTab() {
       />
 
       <ImportExportBar
+        dataType="items"
         exportLabel="Download items.json"
         importLabel="Load items.json"
-        onExport={() =>
-          downloadJson("items.json", {
-            customFieldDefs,
-            items,
-          })
-        }
-        onImport={(data) => {
-          const parsed = parseItemsImport(data);
-          if (!parsed.ok) {
-            console.error(parsed.details ?? parsed.message);
-            setStatus(parsed.message);
-            return { ok: false, message: parsed.message };
-          }
-          const mergedDefs = mergeCustomFieldDefs(
-            customFieldDefs,
-            parsed.data.customFieldDefs,
-          );
-          setItems(parsed.data.items, mergedDefs);
+        onExport={() => downloadDataTypeExport("items", getAppStateSnapshot())}
+        onImportSuccess={() => {
           setSelectedId(null);
           setStatus(null);
-          return {
-            ok: true,
-            message: `Imported ${parsed.data.items.length} items.`,
-          };
         }}
+        onImportError={(message) => setStatus(message)}
       />
     </div>
   );

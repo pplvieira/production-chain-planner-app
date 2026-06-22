@@ -4,6 +4,7 @@ import { EntitiesTab } from "@/features/entities/EntitiesTab";
 import { ItemsTab } from "@/features/items/ItemsTab";
 import { BuildingsTab } from "@/features/buildings/BuildingsTab";
 import { RecipesTab } from "@/features/recipes/RecipesTab";
+import { WorkersTab } from "@/features/workers/WorkersTab";
 import { VisualizationTab } from "@/features/visualization/VisualizationTab";
 
 export const routes = [
@@ -11,6 +12,7 @@ export const routes = [
   { path: "/items", label: "Items", element: <ItemsTab /> },
   { path: "/buildings", label: "Buildings", element: <BuildingsTab /> },
   { path: "/recipes", label: "Recipes", element: <RecipesTab /> },
+  { path: "/workers", label: "Workers", element: <WorkersTab /> },
   { path: "/entities", label: "Entities", element: <EntitiesTab /> },
   {
     path: "/advanced-recipes",

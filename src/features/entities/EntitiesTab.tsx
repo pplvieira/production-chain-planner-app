@@ -7,29 +7,22 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { EntityComponentDefsSection } from "@/components/shared/EntityComponentDefsSection";
 import { EntityList } from "@/components/shared/EntityList";
-import {
-  downloadJson,
-  ImportExportBar,
-} from "@/components/shared/ImportExportBar";
+import { EntityIdFields } from "@/components/shared/EntityIdFields";
+import { ImportExportBar } from "@/components/shared/ImportExportBar";
 import { MasterDetailLayout } from "@/components/shared/MasterDetailLayout";
 import { SearchableSelect } from "@/components/shared/SearchableSelect";
 import {
   entitySchema,
   isNumericalComponent,
   type Entity,
-  type EntityComponentDef,
 } from "@/domain/schemas";
-import { parseEntitiesImport } from "@/features/import-export/parseImport";
-import { generateId } from "@/lib/utils";
-import { createDefaultEntity, useAppStore } from "@/store/appStore";
-
-function mergeEntityComponentDefs(
-  existing: EntityComponentDef[],
-  incoming: EntityComponentDef[],
-): EntityComponentDef[] {
-  const keys = new Set(existing.map((d) => d.key));
-  return [...existing, ...incoming.filter((d) => !keys.has(d.key))];
-}
+import { downloadDataTypeExport } from "@/features/import-export/dataTypes";
+import { ensureUniqueId, validateEntityId } from "@/lib/entityId";
+import {
+  createDefaultEntity,
+  getAppStateSnapshot,
+  useAppStore,
+} from "@/store/appStore";
 
 export function EntitiesTab() {
   const entities = useAppStore((s) => s.entities);
@@ -38,11 +31,10 @@ export function EntitiesTab() {
   const addEntity = useAppStore((s) => s.addEntity);
   const updateEntity = useAppStore((s) => s.updateEntity);
   const removeEntity = useAppStore((s) => s.removeEntity);
-  const setEntities = useAppStore((s) => s.setEntities);
   const addEntityComponentDef = useAppStore((s) => s.addEntityComponentDef);
   const removeEntityComponentDef = useAppStore((s) => s.removeEntityComponentDef);
-  const setEntityComponentDefs = useAppStore((s) => s.setEntityComponentDefs);
 
+  const [loadedId, setLoadedId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Entity | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
@@ -51,13 +43,19 @@ export function EntitiesTab() {
   useEffect(() => {
     if (selectedId) {
       const entity = entities.find((e) => e.id === selectedId);
-      setDraft(
-        entity
-          ? { ...entity, componentValues: { ...entity.componentValues } }
-          : null,
-      );
+      if (entity) {
+        setDraft({
+          ...entity,
+          componentValues: { ...entity.componentValues },
+        });
+        setLoadedId(entity.id);
+      } else {
+        setDraft(null);
+        setLoadedId(null);
+      }
     } else {
       setDraft(null);
+      setLoadedId(null);
     }
   }, [selectedId, entities]);
 
@@ -67,20 +65,30 @@ export function EntitiesTab() {
   }));
 
   const handleAdd = () => {
-    const entity = createDefaultEntity(generateId());
+    const id = ensureUniqueId("untitled", entities.map((entity) => entity.id));
+    const entity = createDefaultEntity(id);
     addEntity(entity);
     setSelectedId(entity.id);
     setStatus("New entity created.");
   };
 
   const handleSave = () => {
-    if (!draft) return;
+    if (!draft || !loadedId) return;
+    const idError = validateEntityId(draft.id, entities, loadedId);
+    if (idError) {
+      setErrors([idError]);
+      return;
+    }
     const parsed = entitySchema.safeParse(draft);
     if (!parsed.success) {
       setErrors(parsed.error.errors.map((e) => e.message));
       return;
     }
-    updateEntity(parsed.data);
+    updateEntity(loadedId, parsed.data);
+    if (loadedId !== parsed.data.id) {
+      setSelectedId(parsed.data.id);
+    }
+    setLoadedId(parsed.data.id);
     setErrors([]);
     setStatus("Entity saved.");
   };
@@ -141,14 +149,12 @@ export function EntitiesTab() {
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="space-y-2">
-                    <Label htmlFor="entity-name">Name</Label>
-                    <Input
-                      id="entity-name"
-                      value={draft.name}
-                      onChange={(e) => updateDraft("name", e.target.value)}
-                    />
-                  </div>
+                  <EntityIdFields
+                    draft={draft}
+                    loadedId={loadedId ?? draft.id}
+                    siblingIds={entities.map((entity) => entity.id)}
+                    onChange={setDraft}
+                  />
                   <div className="space-y-2 sm:col-span-2">
                     <Label htmlFor="entity-desc">Description</Label>
                     <Textarea
@@ -256,7 +262,6 @@ export function EntitiesTab() {
                   defs={entityComponentDefs}
                   onAdd={addEntityComponentDef}
                   onRemove={removeEntityComponentDef}
-                  onReplace={setEntityComponentDefs}
                 />
 
                 {errors.length > 0 && (
@@ -286,33 +291,15 @@ export function EntitiesTab() {
       />
 
       <ImportExportBar
+        dataType="entities"
         exportLabel="Download entities.json"
         importLabel="Load entities.json"
-        onExport={() =>
-          downloadJson("entities.json", {
-            entityComponentDefs,
-            entities,
-          })
-        }
-        onImport={(data) => {
-          const parsed = parseEntitiesImport(data);
-          if (!parsed.ok) {
-            console.error(parsed.details ?? parsed.message);
-            setStatus(parsed.message);
-            return { ok: false, message: parsed.message };
-          }
-          const mergedDefs = mergeEntityComponentDefs(
-            entityComponentDefs,
-            parsed.data.entityComponentDefs,
-          );
-          setEntities(parsed.data.entities, mergedDefs);
+        onExport={() => downloadDataTypeExport("entities", getAppStateSnapshot())}
+        onImportSuccess={() => {
           setSelectedId(null);
           setStatus(null);
-          return {
-            ok: true,
-            message: `Imported ${parsed.data.entities.length} entities.`,
-          };
         }}
+        onImportError={(message) => setStatus(message)}
       />
     </div>
   );

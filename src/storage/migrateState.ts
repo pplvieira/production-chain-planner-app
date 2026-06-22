@@ -12,8 +12,14 @@ import {
   type EntityComponentDef,
   type Item,
   type Recipe,
+  type Worker,
 } from "@/domain/schemas";
-import { generateId } from "@/lib/utils";
+import {
+  ensureUniqueId,
+  inferIdLinkedToName,
+  nameToKebabId,
+  resolveImportedEntityId,
+} from "@/lib/entityId";
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -38,11 +44,36 @@ function asBool(value: unknown, fallback = false): boolean {
   return typeof value === "boolean" ? value : fallback;
 }
 
-function migrateItem(raw: unknown, index: number): Item {
+function migrateIdentity(
+  r: Record<string, unknown>,
+  usedIds: Set<string>,
+): { id: string; idLinkedToName: boolean } {
+  const name = asString(r.name);
+  if (typeof r.idLinkedToName === "boolean") {
+    const id = ensureUniqueId(
+      asString(r.id) || nameToKebabId(name),
+      usedIds,
+    );
+    usedIds.add(id);
+    return { id, idLinkedToName: r.idLinkedToName };
+  }
+  const existingId = asString(r.id);
+  if (existingId) {
+    const id = ensureUniqueId(existingId, usedIds);
+    usedIds.add(id);
+    return { id, idLinkedToName: inferIdLinkedToName(id, name) };
+  }
+  return resolveImportedEntityId(undefined, name, usedIds);
+}
+
+function migrateItem(raw: unknown, index: number, usedIds: Set<string>): Item {
   const r = asRecord(raw) ?? {};
+  const name = asString(r.name);
+  const { id, idLinkedToName } = migrateIdentity(r, usedIds);
   return {
-    id: asString(r.id, generateId()),
-    name: asString(r.name),
+    id,
+    name,
+    idLinkedToName,
     ticker: normalizeTicker(r.ticker, `I${String(index).padStart(2, "0")}`),
     description: asString(r.description),
     category: asString(r.category),
@@ -58,8 +89,28 @@ function migrateItem(raw: unknown, index: number): Item {
   };
 }
 
-function migrateBuilding(raw: unknown, index: number): Building {
+function migrateLaborEntries(list: unknown) {
+  return asArray(list).map((entry) => {
+    const e = asRecord(entry) ?? {};
+    const laborCategory = asString(
+      e.laborCategory ?? e.workerCategory,
+    );
+    const amount = asNumber(e.amount, 1);
+    return {
+      laborCategory,
+      amount: amount > 0 ? amount : 1,
+    };
+  });
+}
+
+function migrateBuilding(
+  raw: unknown,
+  index: number,
+  usedIds: Set<string>,
+): Building {
   const r = asRecord(raw) ?? {};
+  const name = asString(r.name);
+  const { id, idLinkedToName } = migrateIdentity(r, usedIds);
   const buildingCost = asArray(r.buildingCost).map((c) => {
     const entry = asRecord(c) ?? {};
     return {
@@ -67,32 +118,31 @@ function migrateBuilding(raw: unknown, index: number): Building {
       amount: Math.max(1, Math.floor(asNumber(entry.amount, 1))),
     };
   });
-  const workforce = asArray(r.workforce).map((w) => {
-    const entry = asRecord(w) ?? {};
-    return {
-      workerCategory: asString(entry.workerCategory),
-      amount: Math.max(1, Math.floor(asNumber(entry.amount, 1))),
-    };
-  });
+  const constructionLabor = migrateLaborEntries(
+    r.constructionLabor ?? r.construction_labor,
+  );
 
   return {
-    id: asString(r.id, generateId()),
-    name: asString(r.name),
+    id,
+    name,
+    idLinkedToName,
     ticker: normalizeTicker(r.ticker, `B${String(index).padStart(2, "0")}`),
     description: asString(r.description),
     category: asString(r.category),
     buildingCost: buildingCost.length > 0 ? buildingCost : [{ itemId: "", amount: 1 }],
+    constructionLabor,
     recipesEnabled: asArray(r.recipesEnabled).map((v) => String(v)),
     craftingSpeed: Math.max(0.001, asNumber(r.craftingSpeed, 1)),
-    workforce:
-      workforce.length > 0 ? workforce : [{ workerCategory: "", amount: 1 }],
+    workerLimit: Math.max(0, Math.floor(asNumber(r.workerLimit ?? r.worker_limit, 0))),
     storageWeight: Math.max(0, asNumber(r.storageWeight)),
     storageVolume: Math.max(0, asNumber(r.storageVolume)),
   };
 }
 
-function migrateRecipe(raw: unknown): Recipe {
+function migrateRecipe(raw: unknown, usedIds: Set<string>): Recipe {
   const r = asRecord(raw) ?? {};
+  const name = asString(r.name);
+  const { id, idLinkedToName } = migrateIdentity(r, usedIds);
   const ingredients = asArray(r.ingredients).map((ing) => {
     const entry = asRecord(ing) ?? {};
     return {
@@ -109,15 +159,64 @@ function migrateRecipe(raw: unknown): Recipe {
     };
   });
 
+  const laborRequirements = migrateLaborEntries(
+    r.laborRequirements ?? r.labor_requirements,
+  );
+
   return {
-    id: asString(r.id, generateId()),
-    name: asString(r.name),
+    id,
+    name,
+    idLinkedToName,
     description: asString(r.description),
     category: asString(r.category),
     duration: Math.max(0, asNumber(r.duration)),
     ingredients:
       ingredients.length > 0 ? ingredients : [{ itemId: "", amount: 1 }],
     outputs: outputs.length > 0 ? outputs : [{ itemId: "", amount: 1, probability: 1 }],
+    laborRequirements,
+  };
+}
+
+function migrateWorkerLaborEntries(list: unknown) {
+  return asArray(list).map((entry) => {
+    const e = asRecord(entry) ?? {};
+    const laborCategory = asString(
+      e.laborCategory ?? e.workerCategory,
+    );
+    const proficiency = asNumber(e.proficiency ?? e.amount, 1);
+    return {
+      laborCategory,
+      proficiency: proficiency > 0 ? proficiency : 1,
+    };
+  });
+}
+
+function migrateWorker(raw: unknown, usedIds: Set<string>): Worker {
+  const r = asRecord(raw) ?? {};
+  const name = asString(r.name);
+  const { id, idLinkedToName } = migrateIdentity(r, usedIds);
+  const laborCategories = migrateWorkerLaborEntries(
+    r.laborCategories ?? r.labor_categories,
+  );
+  const dailyUpkeep = asArray(r.dailyUpkeep ?? r.daily_upkeep).map((u) => {
+    const entry = asRecord(u) ?? {};
+    return {
+      itemId: asString(entry.itemId),
+      amount: Math.max(1, Math.floor(asNumber(entry.amount, 1))),
+    };
+  });
+
+  return {
+    id,
+    name,
+    idLinkedToName,
+    description: asString(r.description),
+    workingHours: Math.max(0.001, asNumber(r.workingHours, 8)),
+    sleepingHours: Math.max(0.001, asNumber(r.sleepingHours, 8)),
+    walkingSpeed: Math.max(0.001, asNumber(r.walkingSpeed, 5)),
+    cargoHold: Math.max(0, asNumber(r.cargoHold, 30)),
+    laborCategories,
+    dailyUpkeep,
   };
 }
 
@@ -131,15 +230,18 @@ function migrateEntityComponentDef(raw: unknown): EntityComponentDef | null {
   return parsed.success ? parsed.data : null;
 }
 
-function migrateEntity(raw: unknown): Entity {
+function migrateEntity(raw: unknown, usedIds: Set<string>): Entity {
   const r = asRecord(raw) ?? {};
+  const name = asString(r.name);
+  const { id, idLinkedToName } = migrateIdentity(r, usedIds);
   const componentValues =
     r.componentValues && typeof r.componentValues === "object"
       ? (r.componentValues as Entity["componentValues"])
       : {};
   return {
-    id: asString(r.id, generateId()),
-    name: asString(r.name),
+    id,
+    name,
+    idLinkedToName,
     description: asString(r.description),
     category: asString(r.category),
     volume: Math.max(0, asNumber(r.volume)),
@@ -148,8 +250,13 @@ function migrateEntity(raw: unknown): Entity {
   };
 }
 
-function migrateAdvancedRecipe(raw: unknown): AdvancedRecipe {
+function migrateAdvancedRecipe(
+  raw: unknown,
+  usedIds: Set<string>,
+): AdvancedRecipe {
   const r = asRecord(raw) ?? {};
+  const name = asString(r.name);
+  const { id, idLinkedToName } = migrateIdentity(r, usedIds);
   const targetFilterRaw = asRecord(r.targetFilter) ?? {};
   const conditions = asArray(targetFilterRaw.conditions).map((c) => {
     const entry = asRecord(c) ?? {};
@@ -196,9 +303,17 @@ function migrateAdvancedRecipe(raw: unknown): AdvancedRecipe {
     };
   });
 
+  const fixedLabor = migrateLaborEntries(
+    r.fixedLabor ?? r.fixed_labor ?? r.laborRequirements ?? r.labor_requirements,
+  );
+  const perTargetLabor = migrateLaborEntries(
+    r.perTargetLabor ?? r.per_target_labor,
+  );
+
   return {
-    id: asString(r.id, generateId()),
-    name: asString(r.name),
+    id,
+    name,
+    idLinkedToName,
     description: asString(r.description),
     category: asString(r.category),
     targetFilter: {
@@ -213,6 +328,8 @@ function migrateAdvancedRecipe(raw: unknown): AdvancedRecipe {
     fixedYields: mapYields(r.fixedYields),
     perTargetYields: mapYields(r.perTargetYields),
     perTargetMutations,
+    fixedLabor,
+    perTargetLabor,
   };
 }
 
@@ -222,23 +339,47 @@ export function migrateState(raw: unknown): AppState | null {
   if (!record) return null;
 
   const categories = asRecord(record.categories);
-  const items = asArray(record.items).map(migrateItem);
-  const buildings = asArray(record.buildings).map(migrateBuilding);
-  const recipes = asArray(record.recipes).map(migrateRecipe);
+  const itemUsedIds = new Set<string>();
+  const buildingUsedIds = new Set<string>();
+  const recipeUsedIds = new Set<string>();
+  const workerUsedIds = new Set<string>();
+  const entityUsedIds = new Set<string>();
+  const advancedRecipeUsedIds = new Set<string>();
+
+  const items = asArray(record.items).map((raw, index) =>
+    migrateItem(raw, index, itemUsedIds),
+  );
+  const buildings = asArray(record.buildings).map((raw, index) =>
+    migrateBuilding(raw, index, buildingUsedIds),
+  );
+  const recipes = asArray(record.recipes).map((raw) =>
+    migrateRecipe(raw, recipeUsedIds),
+  );
   const customFieldDefs = asArray(record.customFieldDefs)
     .map(migrateCustomFieldDef)
     .filter((d): d is CustomFieldDef => d !== null);
   const entityComponentDefs = asArray(record.entityComponentDefs)
     .map(migrateEntityComponentDef)
     .filter((d): d is EntityComponentDef => d !== null);
-  const entities = asArray(record.entities).map(migrateEntity);
-  const advancedRecipes = asArray(record.advancedRecipes).map(migrateAdvancedRecipe);
+  const entities = asArray(record.entities).map((raw) =>
+    migrateEntity(raw, entityUsedIds),
+  );
+  const workers = asArray(record.workers).map((raw) =>
+    migrateWorker(raw, workerUsedIds),
+  );
+  const advancedRecipes = asArray(record.advancedRecipes).map((raw) =>
+    migrateAdvancedRecipe(raw, advancedRecipeUsedIds),
+  );
+
+  const laborCategories = categories
+    ? asArray(categories.labor ?? categories.workers).map(String)
+    : base.categories.labor;
 
   const migrated: AppState = {
     version: 1,
     categories: {
       items: categories ? asArray(categories.items).map(String) : base.categories.items,
-      workers: categories ? asArray(categories.workers).map(String) : base.categories.workers,
+      labor: laborCategories,
       buildings: categories
         ? asArray(categories.buildings).map(String)
         : base.categories.buildings,
@@ -254,6 +395,7 @@ export function migrateState(raw: unknown): AppState | null {
     items,
     buildings,
     recipes,
+    workers,
     entities,
     advancedRecipes,
   };

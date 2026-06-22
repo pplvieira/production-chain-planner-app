@@ -6,20 +6,20 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { EntityList } from "@/components/shared/EntityList";
-import {
-  downloadJson,
-  ImportExportBar,
-} from "@/components/shared/ImportExportBar";
+import { EntityIdFields } from "@/components/shared/EntityIdFields";
+import { ImportExportBar } from "@/components/shared/ImportExportBar";
+import { LaborCategoryListEditor } from "@/components/shared/LaborCategoryListEditor";
 import { MasterDetailLayout } from "@/components/shared/MasterDetailLayout";
 import { SearchableSelect } from "@/components/shared/SearchableSelect";
 import {
   recipeSchema,
   type Recipe,
 } from "@/domain/schemas";
-import { parseRecipesImport } from "@/features/import-export/parseImport";
-import { generateId } from "@/lib/utils";
+import { downloadDataTypeExport } from "@/features/import-export/dataTypes";
+import { ensureUniqueId, validateEntityId } from "@/lib/entityId";
 import {
   createDefaultRecipe,
+  getAppStateSnapshot,
   useAppStore,
 } from "@/store/appStore";
 
@@ -27,11 +27,12 @@ export function RecipesTab() {
   const recipes = useAppStore((s) => s.recipes);
   const items = useAppStore((s) => s.items);
   const recipeCategories = useAppStore((s) => s.categories.recipes);
+  const laborCategories = useAppStore((s) => s.categories.labor);
   const addRecipe = useAppStore((s) => s.addRecipe);
   const updateRecipe = useAppStore((s) => s.updateRecipe);
   const removeRecipe = useAppStore((s) => s.removeRecipe);
-  const setRecipes = useAppStore((s) => s.setRecipes);
 
+  const [loadedId, setLoadedId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Recipe | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
@@ -40,9 +41,16 @@ export function RecipesTab() {
   useEffect(() => {
     if (selectedId) {
       const r = recipes.find((x) => x.id === selectedId);
-      setDraft(r ? structuredClone(r) : null);
+      if (r) {
+        setDraft(structuredClone(r));
+        setLoadedId(r.id);
+      } else {
+        setDraft(null);
+        setLoadedId(null);
+      }
     } else {
       setDraft(null);
+      setLoadedId(null);
     }
   }, [selectedId, recipes]);
 
@@ -51,21 +59,36 @@ export function RecipesTab() {
     label: i.ticker ? `${i.name} (${i.ticker})` : i.name || i.id,
   }));
 
+  const laborCategoryOptions = laborCategories.map((c) => ({
+    value: c,
+    label: c,
+  }));
+
   const handleAdd = () => {
-    const recipe = createDefaultRecipe(generateId());
+    const id = ensureUniqueId("untitled", recipes.map((recipe) => recipe.id));
+    const recipe = createDefaultRecipe(id);
     addRecipe(recipe);
     setSelectedId(recipe.id);
     setStatus("New recipe created.");
   };
 
   const handleSave = () => {
-    if (!draft) return;
+    if (!draft || !loadedId) return;
+    const idError = validateEntityId(draft.id, recipes, loadedId);
+    if (idError) {
+      setErrors([idError]);
+      return;
+    }
     const parsed = recipeSchema.safeParse(draft);
     if (!parsed.success) {
       setErrors(parsed.error.errors.map((e) => e.message));
       return;
     }
-    updateRecipe(parsed.data);
+    updateRecipe(loadedId, parsed.data);
+    if (loadedId !== parsed.data.id) {
+      setSelectedId(parsed.data.id);
+    }
+    setLoadedId(parsed.data.id);
     setErrors([]);
     setStatus("Recipe saved.");
   };
@@ -107,13 +130,12 @@ export function RecipesTab() {
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="space-y-2">
-                    <Label>Name</Label>
-                    <Input
-                      value={draft.name}
-                      onChange={(e) => updateDraft({ name: e.target.value })}
-                    />
-                  </div>
+                  <EntityIdFields
+                    draft={draft}
+                    loadedId={loadedId ?? draft.id}
+                    siblingIds={recipes.map((recipe) => recipe.id)}
+                    onChange={setDraft}
+                  />
                   <div className="space-y-2 sm:col-span-2">
                     <Label>Description</Label>
                     <Textarea
@@ -298,6 +320,20 @@ export function RecipesTab() {
                   ))}
                 </div>
 
+                <div className="border-t pt-4">
+                  <LaborCategoryListEditor
+                    label="Labor requirements"
+                    items={draft.laborRequirements}
+                    laborCategoryOptions={laborCategoryOptions}
+                    onChange={(laborRequirements) =>
+                      updateDraft({
+                        laborRequirements:
+                          laborRequirements as Recipe["laborRequirements"],
+                      })
+                    }
+                  />
+                </div>
+
                 {errors.length > 0 && (
                   <ul className="text-sm text-destructive space-y-1">
                     {errors.map((e) => (
@@ -325,24 +361,15 @@ export function RecipesTab() {
       />
 
       <ImportExportBar
+        dataType="recipes"
         exportLabel="Download recipes.json"
         importLabel="Load recipes.json"
-        onExport={() => downloadJson("recipes.json", { recipes })}
-        onImport={(data) => {
-          const parsed = parseRecipesImport(data);
-          if (!parsed.ok) {
-            console.error(parsed.details ?? parsed.message);
-            setStatus(parsed.message);
-            return { ok: false, message: parsed.message };
-          }
-          setRecipes(parsed.data.recipes);
+        onExport={() => downloadDataTypeExport("recipes", getAppStateSnapshot())}
+        onImportSuccess={() => {
           setSelectedId(null);
           setStatus(null);
-          return {
-            ok: true,
-            message: `Imported ${parsed.data.recipes.length} recipes.`,
-          };
         }}
+        onImportError={(message) => setStatus(message)}
       />
     </div>
   );

@@ -9,16 +9,27 @@ export function generateId(): string {
   return crypto.randomUUID();
 }
 
-export function downloadJson(filename: string, data: unknown): void {
-  const blob = new Blob([JSON.stringify(data, null, 2)], {
-    type: "application/json",
-  });
+export function downloadBlob(
+  filename: string,
+  data: BlobPart,
+  mimeType: string,
+): void {
+  const blob =
+    data instanceof Blob ? data : new Blob([data], { type: mimeType });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = filename;
   anchor.click();
   URL.revokeObjectURL(url);
+}
+
+export function downloadJson(filename: string, data: unknown): void {
+  downloadBlob(
+    filename,
+    JSON.stringify(data, null, 2),
+    "application/json",
+  );
 }
 
 export async function parseJsonFile(file: File): Promise<unknown> {

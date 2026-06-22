@@ -108,14 +108,17 @@ export function SearchableMultiSelect({
     } else {
       onChange([...values, val]);
     }
+    setOpen(true);
   };
+
+  const selectedLabels = values.map(
+    (v) => options.find((o) => o.value === v)?.label ?? v,
+  );
 
   const label =
     values.length === 0
       ? placeholder
-      : values.length === 1
-        ? (options.find((o) => o.value === values[0])?.label ?? values[0])
-        : `${values.length} selected`;
+      : selectedLabels.join(", ");
 
   return (
     <Popover open={open} onOpenChange={setOpen}>

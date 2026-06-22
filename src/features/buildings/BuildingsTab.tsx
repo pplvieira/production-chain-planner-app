@@ -6,11 +6,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { EntityList } from "@/components/shared/EntityList";
-import {
-  downloadJson,
-  ImportExportBar,
-} from "@/components/shared/ImportExportBar";
+import { EntityIdFields } from "@/components/shared/EntityIdFields";
+import { ImportExportBar } from "@/components/shared/ImportExportBar";
 import { MasterDetailLayout } from "@/components/shared/MasterDetailLayout";
+import { LaborCategoryListEditor } from "@/components/shared/LaborCategoryListEditor";
 import {
   SearchableMultiSelect,
   SearchableSelect,
@@ -19,10 +18,11 @@ import {
   buildingSchema,
   type Building,
 } from "@/domain/schemas";
-import { parseBuildingsImport } from "@/features/import-export/parseImport";
-import { generateId } from "@/lib/utils";
+import { downloadDataTypeExport } from "@/features/import-export/dataTypes";
+import { ensureUniqueId, validateEntityId } from "@/lib/entityId";
 import {
   createDefaultBuilding,
+  getAppStateSnapshot,
   useAppStore,
 } from "@/store/appStore";
 
@@ -30,13 +30,13 @@ export function BuildingsTab() {
   const buildings = useAppStore((s) => s.buildings);
   const items = useAppStore((s) => s.items);
   const buildingCategories = useAppStore((s) => s.categories.buildings);
-  const workerCategories = useAppStore((s) => s.categories.workers);
+  const laborCategories = useAppStore((s) => s.categories.labor);
   const recipeCategories = useAppStore((s) => s.categories.recipes);
   const addBuilding = useAppStore((s) => s.addBuilding);
   const updateBuilding = useAppStore((s) => s.updateBuilding);
   const removeBuilding = useAppStore((s) => s.removeBuilding);
-  const setBuildings = useAppStore((s) => s.setBuildings);
 
+  const [loadedId, setLoadedId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Building | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
@@ -45,9 +45,16 @@ export function BuildingsTab() {
   useEffect(() => {
     if (selectedId) {
       const b = buildings.find((x) => x.id === selectedId);
-      setDraft(b ? structuredClone(b) : null);
+      if (b) {
+        setDraft(structuredClone(b));
+        setLoadedId(b.id);
+      } else {
+        setDraft(null);
+        setLoadedId(null);
+      }
     } else {
       setDraft(null);
+      setLoadedId(null);
     }
   }, [selectedId, buildings]);
 
@@ -56,22 +63,33 @@ export function BuildingsTab() {
     label: i.ticker ? `${i.name} (${i.ticker})` : i.name || i.id,
   }));
 
+  const laborCategoryOptions = laborCategories.map((c) => ({
+    value: c,
+    label: c,
+  }));
+
   const handleAdd = () => {
-    const building = createDefaultBuilding(generateId());
+    const id = ensureUniqueId("untitled", buildings.map((b) => b.id));
+    const building = createDefaultBuilding(id);
     addBuilding(building);
     setSelectedId(building.id);
     setStatus("New building created.");
   };
 
   const handleSave = () => {
-    if (!draft) return;
+    if (!draft || !loadedId) return;
     const normalized = {
       ...draft,
       ticker: draft.ticker.toUpperCase().slice(0, 3),
     };
+    const idError = validateEntityId(normalized.id, buildings, loadedId);
+    if (idError) {
+      setErrors([idError]);
+      return;
+    }
     const duplicateTicker = buildings.some(
       (b) =>
-        b.id !== normalized.id &&
+        b.id !== loadedId &&
         b.ticker.toUpperCase() === normalized.ticker &&
         normalized.ticker.length === 3,
     );
@@ -84,7 +102,11 @@ export function BuildingsTab() {
       setErrors(["Ticker must be unique among buildings."]);
       return;
     }
-    updateBuilding(parsed.data);
+    updateBuilding(loadedId, parsed.data);
+    if (loadedId !== parsed.data.id) {
+      setSelectedId(parsed.data.id);
+    }
+    setLoadedId(parsed.data.id);
     setErrors([]);
     setStatus("Building saved.");
   };
@@ -126,13 +148,12 @@ export function BuildingsTab() {
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="space-y-2">
-                    <Label>Name</Label>
-                    <Input
-                      value={draft.name}
-                      onChange={(e) => updateDraft({ name: e.target.value })}
-                    />
-                  </div>
+                  <EntityIdFields
+                    draft={draft}
+                    loadedId={loadedId ?? draft.id}
+                    siblingIds={buildings.map((building) => building.id)}
+                    onChange={setDraft}
+                  />
                   <div className="space-y-2">
                     <Label>Ticker (3 letters)</Label>
                     <Input
@@ -223,8 +244,9 @@ export function BuildingsTab() {
                 </div>
 
                 <div className="space-y-2 border-t pt-4">
+                  <h4 className="text-sm font-medium">Construction cost</h4>
                   <div className="flex items-center justify-between">
-                    <Label>Building cost</Label>
+                    <Label>Items</Label>
                     <Button
                       size="sm"
                       variant="outline"
@@ -287,75 +309,17 @@ export function BuildingsTab() {
                       </Button>
                     </div>
                   ))}
-                </div>
-
-                <div className="space-y-2 border-t pt-4">
-                  <div className="flex items-center justify-between">
-                    <Label>Workforce</Label>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() =>
-                        updateDraft({
-                          workforce: [
-                            ...draft.workforce,
-                            { workerCategory: "", amount: 1 },
-                          ],
-                        })
-                      }
-                    >
-                      <Plus className="h-4 w-4 mr-1" /> Add
-                    </Button>
-                  </div>
-                  {draft.workforce.map((wf, idx) => (
-                    <div key={idx} className="flex gap-2 items-end">
-                      <div className="flex-1 space-y-1">
-                        <Label className="text-xs">Worker category</Label>
-                        <SearchableSelect
-                          options={workerCategories.map((c) => ({
-                            value: c,
-                            label: c,
-                          }))}
-                          value={wf.workerCategory}
-                          onChange={(v) => {
-                            const next = [...draft.workforce];
-                            next[idx] = { ...next[idx], workerCategory: v };
-                            updateDraft({ workforce: next });
-                          }}
-                          placeholder="Select worker category"
-                        />
-                      </div>
-                      <div className="w-24 space-y-1">
-                        <Label className="text-xs">Amount</Label>
-                        <Input
-                          type="number"
-                          min={1}
-                          value={wf.amount}
-                          onChange={(e) => {
-                            const next = [...draft.workforce];
-                            next[idx] = {
-                              ...next[idx],
-                              amount: Number(e.target.value),
-                            };
-                            updateDraft({ workforce: next });
-                          }}
-                        />
-                      </div>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        onClick={() =>
-                          updateDraft({
-                            workforce: draft.workforce.filter(
-                              (_, i) => i !== idx,
-                            ),
-                          })
-                        }
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  ))}
+                  <LaborCategoryListEditor
+                    label="Labor"
+                    items={draft.constructionLabor}
+                    laborCategoryOptions={laborCategoryOptions}
+                    onChange={(constructionLabor) =>
+                      updateDraft({
+                        constructionLabor:
+                          constructionLabor as Building["constructionLabor"],
+                      })
+                    }
+                  />
                 </div>
 
                 {errors.length > 0 && (
@@ -385,24 +349,15 @@ export function BuildingsTab() {
       />
 
       <ImportExportBar
+        dataType="buildings"
         exportLabel="Download buildings.json"
         importLabel="Load buildings.json"
-        onExport={() => downloadJson("buildings.json", { buildings })}
-        onImport={(data) => {
-          const parsed = parseBuildingsImport(data);
-          if (!parsed.ok) {
-            console.error(parsed.details ?? parsed.message);
-            setStatus(parsed.message);
-            return { ok: false, message: parsed.message };
-          }
-          setBuildings(parsed.data.buildings);
+        onExport={() => downloadDataTypeExport("buildings", getAppStateSnapshot())}
+        onImportSuccess={() => {
           setSelectedId(null);
           setStatus(null);
-          return {
-            ok: true,
-            message: `Imported ${parsed.data.buildings.length} buildings.`,
-          };
         }}
+        onImportError={(message) => setStatus(message)}
       />
     </div>
   );

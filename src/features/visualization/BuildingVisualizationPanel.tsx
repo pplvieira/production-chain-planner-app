@@ -60,9 +60,9 @@ export function BuildingVisualizationPanel({
         .join(", ")
     : "";
 
-  const workforceSummary = building
-    ? building.workforce
-        .map((w) => `${w.amount}x ${w.workerCategory || "?"}`)
+  const constructionLaborSummary = building
+    ? building.constructionLabor
+        .map((l) => `${l.amount}x ${l.laborCategory || "?"}`)
         .join(", ")
     : "";
 
@@ -99,10 +99,13 @@ export function BuildingVisualizationPanel({
                 <InfoRow label="Description" value={building.description} />
               </div>
               <div className="sm:col-span-2">
-                <InfoRow label="Building cost" value={costSummary} />
+                <InfoRow label="Construction cost (items)" value={costSummary} />
               </div>
               <div className="sm:col-span-2">
-                <InfoRow label="Workforce" value={workforceSummary} />
+                <InfoRow
+                  label="Construction cost (labor)"
+                  value={constructionLaborSummary}
+                />
               </div>
               <div className="sm:col-span-2">
                 <InfoRow

@@ -6,30 +6,26 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import {
-  downloadJson,
-  ImportExportBar,
-} from "@/components/shared/ImportExportBar";
+import { ImportExportBar } from "@/components/shared/ImportExportBar";
 import { SearchableSelect } from "@/components/shared/SearchableSelect";
 import {
   ENTITY_COMPONENT_TYPES,
   type EntityComponentDef,
   type EntityComponentType,
 } from "@/domain/schemas";
-import { parseEntityComponentDefsImport } from "@/features/import-export/parseImport";
+import { downloadDataTypeExport } from "@/features/import-export/dataTypes";
+import { getAppStateSnapshot } from "@/store/appStore";
 
 interface EntityComponentDefsSectionProps {
   defs: EntityComponentDef[];
   onAdd: (def: EntityComponentDef) => void;
   onRemove: (key: string) => void;
-  onReplace: (defs: EntityComponentDef[]) => void;
 }
 
 export function EntityComponentDefsSection({
   defs,
   onAdd,
   onRemove,
-  onReplace,
 }: EntityComponentDefsSectionProps) {
   const [key, setKey] = useState("");
   const [type, setType] = useState<EntityComponentType>("numerical");
@@ -59,14 +55,6 @@ export function EntityComponentDefsSection({
     onAdd(def);
     setKey("");
     setError(null);
-  };
-
-  const mergeDefs = (
-    existing: EntityComponentDef[],
-    incoming: EntityComponentDef[],
-  ): EntityComponentDef[] => {
-    const keys = new Set(existing.map((d) => d.key));
-    return [...existing, ...incoming.filter((d) => !keys.has(d.key))];
   };
 
   return (
@@ -169,26 +157,14 @@ export function EntityComponentDefsSection({
           )}
         </ScrollArea>
         <ImportExportBar
+          dataType="entity-components"
           exportLabel="Download entity-components.json"
           importLabel="Load entity-components.json"
           onExport={() =>
-            downloadJson("entity-components.json", {
-              entityComponentDefs: defs,
-            })
+            downloadDataTypeExport("entity-components", getAppStateSnapshot())
           }
-          onImport={(data) => {
-            const parsed = parseEntityComponentDefsImport(data);
-            if (!parsed.ok) {
-              setError(parsed.message);
-              return { ok: false, message: parsed.message };
-            }
-            onReplace(mergeDefs(defs, parsed.data));
-            setError(null);
-            return {
-              ok: true,
-              message: `Imported ${parsed.data.length} entity components.`,
-            };
-          }}
+          onImportSuccess={() => setError(null)}
+          onImportError={(message) => setError(message)}
         />
       </CardContent>
     </Card>

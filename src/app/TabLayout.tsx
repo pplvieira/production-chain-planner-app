@@ -1,5 +1,6 @@
 import { NavLink, Outlet } from "react-router-dom";
 import { routes } from "@/app/routes";
+import { BulkImportExportButtons } from "@/components/shared/BulkImportExportButtons";
 import { cn } from "@/lib/utils";
 
 export function TabLayout() {
@@ -7,12 +8,17 @@ export function TabLayout() {
     <div className="min-h-screen flex flex-col">
       <header className="border-b bg-card/50 backdrop-blur">
         <div className="mx-auto max-w-7xl px-4 py-4">
-          <h1 className="text-lg font-semibold tracking-tight md:text-xl">
-            Production Chain Planner
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            Plan items, buildings, entities, and recipes for your game
-          </p>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <h1 className="text-lg font-semibold tracking-tight md:text-xl">
+                Production Chain Planner
+              </h1>
+              <p className="text-sm text-muted-foreground">
+                Plan items, buildings, entities, and recipes for your game
+              </p>
+            </div>
+            <BulkImportExportButtons />
+          </div>
         </div>
         <nav className="mx-auto max-w-7xl px-4 pb-3">
           <ul className="flex flex-col gap-1 sm:flex-row sm:flex-wrap sm:gap-2">

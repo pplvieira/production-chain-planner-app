@@ -4,22 +4,21 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { ImportExportBar } from "@/components/shared/ImportExportBar";
 import {
-  downloadJson,
-  ImportExportBar,
-} from "@/components/shared/ImportExportBar";
-import {
-  CATEGORY_FILE_NAMES,
   CATEGORY_LABELS,
   type CategoryType,
 } from "@/domain/schemas";
 import { EntityComponentDefsSection } from "@/components/shared/EntityComponentDefsSection";
-import { parseCategoryImport } from "@/features/import-export/parseImport";
-import { useAppStore } from "@/store/appStore";
+import {
+  CATEGORY_TYPE_TO_DATA_TYPE,
+  downloadDataTypeExport,
+} from "@/features/import-export/dataTypes";
+import { getAppStateSnapshot, useAppStore } from "@/store/appStore";
 
 const CATEGORY_TYPES: CategoryType[] = [
   "items",
-  "workers",
+  "labor",
   "buildings",
   "recipes",
   "entities",
@@ -29,7 +28,6 @@ function CategoryColumn({ type }: { type: CategoryType }) {
   const categories = useAppStore((s) => s.categories[type]);
   const addCategory = useAppStore((s) => s.addCategory);
   const removeCategory = useAppStore((s) => s.removeCategory);
-  const setCategories = useAppStore((s) => s.setCategories);
   const [input, setInput] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -88,25 +86,17 @@ function CategoryColumn({ type }: { type: CategoryType }) {
           )}
         </ScrollArea>
         <ImportExportBar
+          dataType={CATEGORY_TYPE_TO_DATA_TYPE[type]}
           exportLabel={`Download ${label}s`}
           importLabel={`Load ${label}s`}
           onExport={() =>
-            downloadJson(CATEGORY_FILE_NAMES[type], categories)
+            downloadDataTypeExport(
+              CATEGORY_TYPE_TO_DATA_TYPE[type],
+              getAppStateSnapshot(),
+            )
           }
-          onImport={(data) => {
-            const parsed = parseCategoryImport(data);
-            if (!parsed.ok) {
-              console.error(parsed.details ?? parsed.message);
-              setError(parsed.message);
-              return { ok: false, message: parsed.message };
-            }
-            setCategories(type, parsed.data);
-            setError(null);
-            return {
-              ok: true,
-              message: `Imported ${parsed.data.length} ${label.toLowerCase()} categories.`,
-            };
-          }}
+          onImportSuccess={() => setError(null)}
+          onImportError={(message) => setError(message)}
         />
       </CardContent>
     </Card>
@@ -117,16 +107,13 @@ export function CategoriesTab() {
   const entityComponentDefs = useAppStore((s) => s.entityComponentDefs);
   const addEntityComponentDef = useAppStore((s) => s.addEntityComponentDef);
   const removeEntityComponentDef = useAppStore((s) => s.removeEntityComponentDef);
-  const setEntityComponentDefs = useAppStore((s) => s.setEntityComponentDefs);
 
   const exportAll = () => {
-    const state = useAppStore.getState();
+    const state = getAppStateSnapshot();
     for (const type of CATEGORY_TYPES) {
-      downloadJson(CATEGORY_FILE_NAMES[type], state.categories[type]);
+      downloadDataTypeExport(CATEGORY_TYPE_TO_DATA_TYPE[type], state);
     }
-    downloadJson("entity-components.json", {
-      entityComponentDefs: state.entityComponentDefs,
-    });
+    downloadDataTypeExport("entity-components", state);
   };
 
   return (
@@ -149,7 +136,6 @@ export function CategoriesTab() {
         defs={entityComponentDefs}
         onAdd={addEntityComponentDef}
         onRemove={removeEntityComponentDef}
-        onReplace={setEntityComponentDefs}
       />
     </div>
   );

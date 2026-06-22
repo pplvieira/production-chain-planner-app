@@ -1,64 +1,82 @@
-import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
+import { useCallback, useRef, useState, type DragEvent } from "react";
 import { Button } from "@/components/ui/button";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  ImportConflictDialog,
+  type ImportConflictSession,
+} from "@/components/shared/ImportConflictDialog";
+import type { DataTypeKey } from "@/features/import-export/dataTypes";
+import type { ImportFileResolution } from "@/features/import-export/importConflict";
+import {
+  analyzeSingleFileImport,
+  applySingleFileImport,
+} from "@/features/import-export/singleFileImport";
 import { cn, downloadJson, parseJsonFile } from "@/lib/utils";
+import { notifyError, notifySuccess } from "@/store/toastStore";
 
 export type ImportResult = { ok: boolean; message: string };
 
 interface ImportExportBarProps {
   exportLabel: string;
   importLabel: string;
+  /** When set, skips auto-detection from file content/name. */
+  dataType?: DataTypeKey;
   onExport: () => void;
-  onImport: (data: unknown) => ImportResult;
+  onImportSuccess?: () => void;
   onImportError?: (message: string) => void;
 }
 
 export function ImportExportBar({
   exportLabel,
   importLabel,
+  dataType,
   onExport,
-  onImport,
+  onImportSuccess,
   onImportError,
 }: ImportExportBarProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragOver, setDragOver] = useState(false);
-  const [pendingData, setPendingData] = useState<unknown>(null);
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [banner, setBanner] = useState<{
-    type: "success" | "error";
-    message: string;
+  const [pendingFile, setPendingFile] = useState<{
+    filename: string;
+    data: unknown;
   } | null>(null);
-
-  useEffect(() => {
-    if (!banner) return;
-    const timer = setTimeout(() => setBanner(null), 5000);
-    return () => clearTimeout(timer);
-  }, [banner]);
-
-  const showBanner = useCallback((type: "success" | "error", message: string) => {
-    setBanner({ type, message });
-  }, []);
+  const [session, setSession] = useState<ImportConflictSession | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const handleFile = useCallback(
     async (file: File) => {
       try {
         const data = await parseJsonFile(file);
-        setPendingData(data);
+        const analysis = analyzeSingleFileImport(file.name, data, dataType);
+        if (!analysis.ok) {
+          notifyError(analysis.message);
+          onImportError?.(analysis.message);
+          return;
+        }
+
+        setPendingFile({ filename: file.name, data });
+        setSession({
+          ok: true,
+          message: "Review how this file should merge with existing app data.",
+          totalFilesRead: 1,
+          files: [
+            {
+              filename: file.name,
+              status: "ready",
+              dataType: analysis.dataType,
+              label: analysis.label,
+              message: "Ready to import",
+              conflict: analysis.conflict,
+            },
+          ],
+        });
         setConfirmOpen(true);
       } catch {
         const msg = "Invalid JSON file.";
-        showBanner("error", msg);
+        notifyError(msg);
         onImportError?.(msg);
       }
     },
-    [onImportError, showBanner],
+    [dataType, onImportError],
   );
 
   const onDrop = (e: DragEvent) => {
@@ -68,17 +86,47 @@ export function ImportExportBar({
     if (file) void handleFile(file);
   };
 
-  const confirmImport = () => {
-    if (pendingData !== null) {
-      const result = onImport(pendingData);
-      if (result.ok) {
-        showBanner("success", result.message);
-      } else {
-        console.error("Import failed:", result.message);
-        showBanner("error", result.message);
-      }
-      setPendingData(null);
+  const handleExport = () => {
+    try {
+      onExport();
+      notifySuccess(`${exportLabel} completed.`);
+    } catch (error) {
+      notifyError(
+        error instanceof Error ? error.message : "Export failed.",
+      );
     }
+  };
+
+  const confirmImport = (resolutions: Map<string, ImportFileResolution>) => {
+    if (!pendingFile) {
+      setConfirmOpen(false);
+      return;
+    }
+
+    const resolution =
+      resolutions.get(pendingFile.filename) ?? {
+        mode: "merge" as const,
+        duplicatePolicy: "keepIncoming" as const,
+      };
+
+    const result = applySingleFileImport(
+      pendingFile.filename,
+      pendingFile.data,
+      resolution,
+      dataType,
+    );
+
+    if (result.ok) {
+      notifySuccess(result.message, { durationMs: 30000, scrollable: true });
+      onImportSuccess?.();
+    } else {
+      console.error("Import failed:", result.message);
+      notifyError(result.message);
+      onImportError?.(result.message);
+    }
+
+    setPendingFile(null);
+    setSession(null);
     setConfirmOpen(false);
   };
 
@@ -86,7 +134,7 @@ export function ImportExportBar({
     <>
       <div className="space-y-2">
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={onExport}>
+          <Button variant="outline" onClick={handleExport}>
             {exportLabel}
           </Button>
           <div
@@ -121,38 +169,21 @@ export function ImportExportBar({
             />
           </div>
         </div>
-        {banner && (
-          <p
-            role="status"
-            className={cn(
-              "rounded-md px-3 py-2 text-sm",
-              banner.type === "success"
-                ? "bg-emerald-500/15 text-emerald-400"
-                : "bg-destructive/15 text-destructive",
-            )}
-          >
-            {banner.message}
-          </p>
-        )}
       </div>
 
-      <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Overwrite existing data?</DialogTitle>
-            <DialogDescription>
-              This will replace the current saved data with the imported file.
-              This action cannot be undone.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setConfirmOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={confirmImport}>Overwrite</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ImportConflictDialog
+        open={confirmOpen}
+        onOpenChange={(open) => {
+          setConfirmOpen(open);
+          if (!open) {
+            setPendingFile(null);
+            setSession(null);
+          }
+        }}
+        session={session}
+        onConfirm={confirmImport}
+        confirmLabel="Confirm import"
+      />
     </>
   );
 }

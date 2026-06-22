@@ -42,13 +42,18 @@
 
 - The dropdown lists i mention throughout should be searchable. I.e., if the user types some letters at the top, the dropdown list narrows down to the elements that fit the requirement seamlessly.
 
-- Workers are **category strings only** (no separate Worker entity tab); used in building workforce definitions.
+- Workers are managed on a dedicated **Workers** tab (name, labor proficiencies, daily upkeep, working/sleeping hours, walking speed, cargo hold); labor categories remain category strings used across buildings and recipes
+
+- **Bulk JSON I/O** — header buttons export/import all 12 JSON files at once (folder picker or ZIP fallback)
+
+- **JSON format versioning** — exports include `dataType` and `formatVersion`; imports detect the source version, apply defaults, and report legacy field upgrades in toasts
 
 ## Requirements
 - Lightweight
 - Runs on any modern browser natively on the browser
 - User friendly
 - Mobile vertical layout ready as well (should also work in a phone, with the tabs splitting vertically and adding scrolls, instead of horizontally. the screen should not be too cluttered. prioritize having less information on the screen at each time in vertical mobile mode, and instead resort to sub-menus and scrolling.)
+- **Backwards compatibility with the JSONs** — imports must accept older export formats (bare arrays, untyped wrappers, snake_case fields, legacy worker `amount` labor fields, UUID ids) and fill in schema defaults without data loss
 
 ## Data Handling
 
@@ -91,8 +96,17 @@ Single LocalStorage key (`pcp-app-state-v1`) holding the full app state blob:
 
 ### Persistence behavior
 - Auto-save: debounced (~300ms) to LocalStorage; imports flush immediately
-- Import: lenient parse (wrapped or bare array) → confirm overwrite → normalize → save → success/error banner
+- Import: lenient parse (wrapped or bare array) → confirm overwrite with parse preview → normalize → save → verbose success toast (format version, defaults filled, legacy upgrades)
 - Load: auto-migrates older LocalStorage when schema fields are missing
+- **Backwards compatibility**: JSON files without `dataType`/`formatVersion` remain supported; missing fields receive schema defaults; legacy snake_case and worker `amount` fields are upgraded on import
+
+### JSON format versions (per-file)
+
+| Version | Description |
+|---------|-------------|
+| **v0** | Bare arrays or wrapped objects without `dataType`. UUID entity IDs, snake_case fields (`construction_labor`, `labor_requirements`), worker labor `amount` instead of `proficiency`. |
+| **v1** | Wrapped exports with `dataType` but no `formatVersion`. Missing `idLinkedToName` and worker scalar fields filled on import. |
+| **v2** | Current exports: `dataType` + `formatVersion: 2`, kebab-case IDs, worker proficiency, bulk I/O metadata. |
 
 ### JSON export examples
 
