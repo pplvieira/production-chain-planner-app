@@ -11,6 +11,14 @@ node_modules
 dist
 dist-ssr
 *.local
+.env
+.env.*
+!.env.example
+apps/web/.env.local
+artifacts
+
+# Cursor / local agent
+.cursor/
 
 # Editor directories and files
 .vscode/*
