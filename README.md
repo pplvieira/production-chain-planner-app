@@ -5,7 +5,7 @@ Schema-first production-chain **game-design tool** (v2 in progress).
 ## Live
 
 - **v1 (frozen):** https://production-chain-planner-app.vercel.app/ — Git tag `legacy-v1`, branch `legacy/v1`, commit `e437275`. Vercel Production Branch Tracking stays on `legacy/v1`. Do not retarget that until v2 has its own Vercel project.
-- **v2:** this `main` branch. Deploy as a **new** Vercel project (keep the existing project on `legacy/v1`). Root install/build uses `vercel.json` in the repo root; set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in that project’s Environment Variables.
+- **v2:** https://production-chain-planner-v2.vercel.app/ — Vercel project `production-chain-planner-v2` on `main` (keep the existing project on `legacy/v1`). Root `vercel.json` builds `apps/web`; env: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`.
 
 ## Stage (now)
 
