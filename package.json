@@ -1,7 +1,7 @@
 {
   "name": "production-chain-planner",
   "private": true,
-  "version": "2.0.0-wip",
+  "version": "2.0.0-beta",
   "type": "module",
   "packageManager": "pnpm@9.15.4",
   "scripts": {

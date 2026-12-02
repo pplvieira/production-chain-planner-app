@@ -4,14 +4,16 @@ Schema-first production-chain **game-design tool** (v2 in progress).
 
 ## Live
 
-- **v1 (frozen):** https://production-chain-planner-app.vercel.app/ — Git tag `legacy-v1`, branch `legacy/v1`, commit `e437275`. Vercel Production Branch Tracking stays on `legacy/v1`. Do not retarget that until v2 has its own Vercel project.
-- **v2:** https://production-chain-planner-v2.vercel.app/ — Vercel project `production-chain-planner-v2` on `main` (keep the existing project on `legacy/v1`). Root `vercel.json` builds `apps/web`; env: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`.
+- **v1 (frozen):** https://production-chain-planner-app.vercel.app/ — tag/release [`legacy-v1`](https://github.com/pplvieira/production-chain-planner-app/releases/tag/legacy-v1), branch `legacy/v1`. Vercel project tracks `legacy/v1`; do not retarget.
+- **v2 (beta):** https://production-chain-planner-v2.vercel.app/ — tag/release [`v2.0.0-beta`](https://github.com/pplvieira/production-chain-planner-app/releases/tag/v2.0.0-beta), branch `main`, Vercel project `production-chain-planner-v2`. Env: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`.
+
+All shipped builds: [Releases](https://github.com/pplvieira/production-chain-planner-app/releases).
 
 ## Stage (now)
 
-**Scenarios + Run:** Board/Chain edit **types** (defaults). **Run** simulates independent site instances, piles, clock, jobs — without writing the type pack. Desktop left tool rail; mobile right-edge drawer. Public Vercel stays v1.
+**Scenarios + Run:** Board/Chain edit **types** (defaults). **Run** simulates independent site instances, piles, clock, jobs — without writing the type pack. Desktop left tool rail; mobile right-edge drawer.
 
-v1 source is kept at [`apps/legacy-v1`](apps/legacy-v1) so `main` still contains it; production does not build `main`.
+v1 source is kept at [`apps/legacy-v1`](apps/legacy-v1); public v1 deploy stays on `legacy/v1`.
 
 ## Develop
 
