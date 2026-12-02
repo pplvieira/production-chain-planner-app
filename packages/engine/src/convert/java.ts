@@ -101,7 +101,7 @@ export function documentToJava(document: GameDocument): JavaPack {
       typeof process.duration === "number" ? process.duration : 0;
     const recipe: JavaRecipe = {
       name: process.name,
-      category: process.tags[0] ?? process.site ?? "Process",
+      category: process.tags[0] ?? process.sites[0] ?? "Process",
       description: process.id,
       n_ingredients: process.requiredIn.length,
       n_outputs: process.outputs.length,
@@ -118,8 +118,8 @@ export function documentToJava(document: GameDocument): JavaPack {
     const categories = [
       ...new Set(
         document.processes
-          .filter((p) => p.site === site.id)
-          .map((p) => p.tags[0] ?? p.site ?? site.id),
+          .filter((p) => p.anySite || p.sites.includes(site.id))
+          .map((p) => p.tags[0] ?? p.sites[0] ?? site.id),
       ),
     ];
     const building: JavaBuildingType = {
@@ -269,7 +269,11 @@ export function documentFromJava(
       id,
       name,
       tags: category ? [toKebabId(category)] : [],
-      site: categoryToSite.get(category),
+      sites: (() => {
+        const siteId = categoryToSite.get(category);
+        return siteId ? [siteId] : [];
+      })(),
+      anySite: false,
       requiredIn,
       optionalIn: [],
       outputs,

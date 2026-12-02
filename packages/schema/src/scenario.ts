@@ -23,6 +23,8 @@ export const scenarioJobSchema = z.object({
   processId: kebabIdSchema,
   siteInstanceId: kebabIdSchema.optional(),
   remaining: z.number().nonnegative(),
+  /** When set, this job used a run-time duration instead of the pack process duration. */
+  durationOverride: z.number().int().nonnegative().optional(),
 });
 export type ScenarioJob = z.infer<typeof scenarioJobSchema>;
 
@@ -31,6 +33,8 @@ export const scenarioQueueItemSchema = z.object({
   id: kebabIdSchema,
   processId: kebabIdSchema,
   siteInstanceId: kebabIdSchema.optional(),
+  /** When set, start the job with this duration instead of the pack process duration. */
+  durationOverride: z.number().int().nonnegative().optional(),
 });
 export type ScenarioQueueItem = z.infer<typeof scenarioQueueItemSchema>;
 

@@ -53,7 +53,9 @@ describe("PCC converter", () => {
     const doc = documentFromPcc(pccMini, { gameId: "dsp", name: "DSP mini" });
     expect(doc.sites.map((s) => s.id)).toEqual(["smelter", "refinery"]);
     expect(doc.processes).toHaveLength(2);
-    expect(doc.processes.filter((p) => p.site === "smelter")).toHaveLength(1);
+    expect(
+      doc.processes.filter((p) => p.sites.includes("smelter")),
+    ).toHaveLength(1);
     expect(doc.stocks.map((s) => s.id)).toEqual(
       expect.arrayContaining(["ironingot", "ironore", "hydrogen", "oil"]),
     );
@@ -64,7 +66,9 @@ describe("PCC converter", () => {
     expect(text).toContain("3,charcoal;48;charcoal-earth-clamp;10,wood");
     expect(text).toContain("harvest-wheat wheat-grain expr:");
     const back = documentFromPcc(text, { gameId: "wood-grain", name: sample.name });
-    const charcoal = back.processes.find((p) => p.site === "charcoal-earth-clamp");
+    const charcoal = back.processes.find((p) =>
+      p.sites.includes("charcoal-earth-clamp"),
+    );
     expect(charcoal?.requiredIn[0]).toEqual({ stock: "wood", amount: 10 });
     expect(charcoal?.outputs[0]).toEqual({ stock: "charcoal", amount: 3 });
   });
@@ -79,7 +83,7 @@ describe("v1 converter", () => {
     expect(doc.stocks.find((s) => s.id === "labor-hours")?.tags).toContain("labor");
     expect(doc.sites[0]?.id).toBe("kiln");
     const process = doc.processes.find((p) => p.id === "charcoal");
-    expect(process?.site).toBe("kiln");
+    expect(process?.sites).toEqual(["kiln"]);
     expect(process?.requiredIn[0]?.amount).toBe(10);
     expect(process?.outputs[0]?.amount).toBe(3);
   });

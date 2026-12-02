@@ -2,6 +2,8 @@ import {
   SCENARIO_HISTORY_CAP,
   emptyScenario,
   parseScenario,
+  processFitsSiteType,
+  processNeedsSite,
   type GameDocument,
   type Scalar,
   type Scenario,
@@ -41,6 +43,8 @@ export type ScenarioCommand =
       op: "scenario.enqueue";
       processId: string;
       siteInstanceId: string;
+      /** Override pack process duration for this queued (and looping) job. */
+      durationOverride?: number;
     }
   | { op: "scenario.cancelQueue"; id: string }
   | { op: "scenario.setSiteLoop"; id: string; loop: boolean }
@@ -141,21 +145,41 @@ function maybeLoopRequeue(
   scenario: Scenario,
   processId: string,
   siteInstanceId: string | undefined,
+  durationOverride?: number,
 ): Scenario {
   if (!siteInstanceId || !scenario.loopingSites.includes(siteInstanceId)) {
     return scenario;
   }
-  return appendQueue(scenario, processId, siteInstanceId);
+  return appendQueue(scenario, processId, siteInstanceId, durationOverride);
 }
 
 function appendQueue(
   scenario: Scenario,
   processId: string,
   siteInstanceId: string | undefined,
+  durationOverride?: number,
 ): Scenario {
   const id = uniqueId(`${processId}-wait`, usedIds(scenario));
-  const item: ScenarioQueueItem = { id, processId, siteInstanceId };
+  const item: ScenarioQueueItem = {
+    id,
+    processId,
+    siteInstanceId,
+    ...(durationOverride !== undefined ? { durationOverride } : {}),
+  };
   return { ...clone(scenario), queue: [...scenario.queue, item] };
+}
+
+function normalizeDurationOverride(
+  value: number | undefined,
+): { ok: true; value?: number } | { ok: false; error: string } {
+  if (value === undefined) return { ok: true };
+  if (!Number.isInteger(value) || value < 0) {
+    return {
+      ok: false,
+      error: "durationOverride must be a non-negative integer",
+    };
+  }
+  return { ok: true, value };
 }
 
 /**
@@ -167,14 +191,20 @@ function beginProcess(
   scenario: Scenario,
   processId: string,
   siteInstanceId?: string,
+  durationOverride?: number,
 ): ScenarioCommandResult {
   const process = pack.processes.find((p) => p.id === processId);
   if (!process) {
     return { ok: false, error: `process not found: ${processId}`, scenario };
   }
 
+  const override = normalizeDurationOverride(durationOverride);
+  if (!override.ok) {
+    return { ok: false, error: override.error, scenario };
+  }
+
   let siteInstance: SiteInstance | undefined;
-  if (process.site) {
+  if (processNeedsSite(process)) {
     if (!siteInstanceId) {
       return {
         ok: false,
@@ -190,10 +220,10 @@ function beginProcess(
         scenario,
       };
     }
-    if (siteInstance.type !== process.site) {
+    if (!processFitsSiteType(process, siteInstance.type)) {
       return {
         ok: false,
-        error: `site ${siteInstanceId} is type ${siteInstance.type}, process needs ${process.site}`,
+        error: `process ${processId} cannot run on site type ${siteInstance.type}`,
         scenario,
       };
     }
@@ -215,9 +245,11 @@ function beginProcess(
     };
   }
 
-  const siteType = process.site
-    ? pack.sites.find((s) => s.id === process.site)
-    : undefined;
+  const siteType = siteInstance
+    ? pack.sites.find((s) => s.id === siteInstance!.type)
+    : process.sites[0]
+      ? pack.sites.find((s) => s.id === process.sites[0])
+      : undefined;
   const ctx = evalContextFor(
     pack,
     siteType,
@@ -258,13 +290,18 @@ function beginProcess(
   }
   next = { ...next, piles };
 
-  const duration = preview.duration?.value ?? 0;
+  const packDuration = preview.duration?.value ?? 0;
+  const duration =
+    override.value !== undefined ? override.value : packDuration;
   if (duration <= 0) {
     const finished = completeJob(pack, next, {
       id: "instant",
       processId,
       siteInstanceId,
       remaining: 0,
+      ...(override.value !== undefined
+        ? { durationOverride: override.value }
+        : {}),
     });
     if (!finished.ok) return finished;
     return {
@@ -273,6 +310,7 @@ function beginProcess(
         finished.scenario,
         processId,
         siteInstanceId,
+        override.value,
       ),
       preview,
       notice: `Started ${process.name}`,
@@ -289,6 +327,9 @@ function beginProcess(
         processId,
         siteInstanceId,
         remaining: duration,
+        ...(override.value !== undefined
+          ? { durationOverride: override.value }
+          : {}),
       },
     ],
   };
@@ -311,7 +352,11 @@ function startProcess(
     return { ok: false, error: `process not found: ${processId}`, scenario };
   }
 
-  if (process.site && siteInstanceId && siteHasJob(scenario, siteInstanceId)) {
+  if (
+    processNeedsSite(process) &&
+    siteInstanceId &&
+    siteHasJob(scenario, siteInstanceId)
+  ) {
     const next = appendQueue(scenario, processId, siteInstanceId);
     return {
       ok: true,
@@ -337,10 +382,15 @@ function enqueueAtSite(
   scenario: Scenario,
   processId: string,
   siteInstanceId: string,
+  durationOverride?: number,
 ): ScenarioCommandResult {
   const process = pack.processes.find((p) => p.id === processId);
   if (!process) {
     return { ok: false, error: `process not found: ${processId}`, scenario };
+  }
+  const override = normalizeDurationOverride(durationOverride);
+  if (!override.ok) {
+    return { ok: false, error: override.error, scenario };
   }
   const siteInstance = scenario.sites.find((s) => s.id === siteInstanceId);
   if (!siteInstance) {
@@ -350,22 +400,27 @@ function enqueueAtSite(
       scenario,
     };
   }
-  if (!process.site) {
+  if (!processNeedsSite(process)) {
     return {
       ok: false,
-      error: `process ${processId} is not tied to a site type`,
+      error: `process ${processId} is site-less; start it without a site queue`,
       scenario,
     };
   }
-  if (process.site !== siteInstance.type) {
+  if (!processFitsSiteType(process, siteInstance.type)) {
     return {
       ok: false,
-      error: `process ${processId} needs site type ${process.site}, got ${siteInstance.type}`,
+      error: `process ${processId} cannot run on site type ${siteInstance.type}`,
       scenario,
     };
   }
 
-  const queued = appendQueue(scenario, processId, siteInstanceId);
+  const queued = appendQueue(
+    scenario,
+    processId,
+    siteInstanceId,
+    override.value,
+  );
   const pumped = pumpQueue(pack, queued);
   if (!pumped.ok) return pumped;
 
@@ -414,6 +469,7 @@ function pumpQueue(
       next,
       item.processId,
       item.siteInstanceId,
+      item.durationOverride,
     );
     if (!attempt.ok) {
       // Keep order: leave this item at the head for its site until it can run.
@@ -425,8 +481,7 @@ function pumpQueue(
       ...attempt.scenario,
       queue: attempt.scenario.queue.filter((q) => q.id !== item.id),
     };
-    const process = pack.processes.find((p) => p.id === item.processId);
-    const duration = process
+    const packDuration = pack.processes.some((p) => p.id === item.processId)
       ? previewProcess(pack, {
           processId: item.processId,
           siteState: item.siteInstanceId
@@ -435,6 +490,10 @@ function pumpQueue(
           clock: next.clock,
         }).duration?.value ?? 0
       : 0;
+    const duration =
+      item.durationOverride !== undefined
+        ? item.durationOverride
+        : packDuration;
     if (duration <= 0 && item.siteInstanceId) {
       rested.add(item.siteInstanceId);
     }
@@ -465,7 +524,12 @@ function stepOnce(
 
   next = { ...next, jobs: remainingJobs };
   for (const job of completed) {
-    next = maybeLoopRequeue(next, job.processId, job.siteInstanceId);
+    next = maybeLoopRequeue(
+      next,
+      job.processId,
+      job.siteInstanceId,
+      job.durationOverride,
+    );
   }
   const pumped = pumpQueue(pack, next);
   if (!pumped.ok) return pumped;
@@ -678,6 +742,7 @@ function applyInner(
         scenario,
         command.processId,
         command.siteInstanceId,
+        command.durationOverride,
       );
 
     case "scenario.cancelQueue": {

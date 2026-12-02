@@ -105,7 +105,10 @@ export function dumpMarkdown(document: GameDocument): string {
       lines.push(`### ${process.id}`);
       lines.push("");
       lines.push(`- name: ${process.name}`);
-      if (process.site) lines.push(`- site: \`${process.site}\``);
+      if (process.anySite) lines.push("- sites: any");
+      else if (process.sites.length > 0) {
+        lines.push(`- sites: ${process.sites.map((s) => `\`${s}\``).join(", ")}`);
+      }
       if (process.duration !== undefined) {
         lines.push(`- duration: ${exprCell(process.duration)}`);
       }

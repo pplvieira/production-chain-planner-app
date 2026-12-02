@@ -14,6 +14,15 @@ function kindToTagApplies(kind: LibraryKind): TagAppliesTo {
   return "process";
 }
 
+function processSiteLabel(process: {
+  anySite: boolean;
+  sites: string[];
+}): string {
+  if (process.anySite) return "@ any site";
+  if (process.sites.length === 0) return "no site";
+  return `@ ${process.sites.join(", ")}`;
+}
+
 const KINDS: {
   id: LibraryKind;
   label: string;
@@ -138,7 +147,11 @@ export function BoardPanel() {
     () =>
       document.processes.filter((s) => {
         if (tagFilter && !s.tags.includes(tagFilter)) return false;
-        return matchesQuery(q, [s.id, s.name, s.site], s.tags);
+        return matchesQuery(
+          q,
+          [s.id, s.name, s.anySite ? "any" : s.sites.join(" ")],
+          s.tags,
+        );
       }),
     [document.processes, q, tagFilter],
   );
@@ -460,7 +473,7 @@ export function BoardPanel() {
                     {process.id}
                   </span>
                   <span className="col-meta text-sm text-kiln">
-                    {process.site ? `@ ${process.site}` : "no site"}
+                    {processSiteLabel(process)}
                     {" · "}
                     {process.outputs.length === 0
                       ? "no outputs"
@@ -483,7 +496,9 @@ export function BoardPanel() {
                   <span className="font-medium">{process.name}</span>
                   <span className="font-mono text-xs text-iron">
                     {process.id}
-                    {process.site ? ` · @ ${process.site}` : ""}
+                    {processSiteLabel(process) !== "no site"
+                      ? ` · ${processSiteLabel(process)}`
+                      : ""}
                   </span>
                   <span className="text-sm text-kiln">
                     {process.outputs.length === 0

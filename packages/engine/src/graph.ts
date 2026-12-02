@@ -42,7 +42,7 @@ export function buildGraph(document: GameDocument): ProcessGraph {
     for (const io of [...process.requiredIn, ...process.optionalIn, ...process.outputs]) {
       mentioned.add(io.stock);
     }
-    if (process.site) usedSites.add(process.site);
+    for (const siteId of process.sites) usedSites.add(siteId);
   }
 
   const nodes: GraphNode[] = [];
@@ -76,10 +76,10 @@ export function buildGraph(document: GameDocument): ProcessGraph {
       label: process.name,
       entityId: process.id,
     });
-    if (process.site) {
-      const siteId = `site:${process.site}`;
+    for (const typeId of process.sites) {
+      const siteId = `site:${typeId}`;
       edges.push({
-        id: `site-${process.site}-${process.id}`,
+        id: `site-${typeId}-${process.id}`,
         source: siteId,
         target: processId,
         sourceHandle: port(siteId, "out"),

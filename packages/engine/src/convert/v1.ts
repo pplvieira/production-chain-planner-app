@@ -131,14 +131,15 @@ export function documentFromV1(
       .map(ioFromV1)
       .filter((io): io is Io => io !== null);
     const siteTag = category ? toKebabId(category) : undefined;
-    const site = siteTag
+    const siteId = siteTag
       ? sites.find((s) => s.tags.includes(siteTag))?.id
       : undefined;
     processes.push({
       id,
       name,
       tags: category ? [toKebabId(category)] : [],
-      site,
+      sites: siteId ? [siteId] : [],
+      anySite: false,
       requiredIn: ingredients,
       optionalIn: [],
       outputs,

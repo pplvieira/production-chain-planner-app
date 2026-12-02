@@ -426,8 +426,9 @@ function ProcessInspector({
     setDuration(process.duration === undefined ? "" : String(process.duration));
   }, [process.id, process.name, process.duration]);
 
-  const site = process.site
-    ? document.sites.find((s) => s.id === process.site)
+  const primarySiteId = process.sites[0];
+  const site = primarySiteId
+    ? document.sites.find((s) => s.id === primarySiteId)
     : undefined;
 
   function write(next: Process) {
@@ -439,10 +440,13 @@ function ProcessInspector({
   }
 
   function openInRun() {
-    if (process.site) {
+    const type = process.anySite
+      ? document.sites[0]?.id
+      : process.sites[0];
+    if (type) {
       const spawned = dispatchScenario({
         op: "scenario.spawnSite",
-        type: process.site,
+        type,
       });
       if (spawned.ok) {
         const last = spawned.scenario.sites.at(-1);
@@ -450,6 +454,14 @@ function ProcessInspector({
       }
     }
     setTab("run");
+  }
+
+  function toggleSiteType(siteId: string) {
+    const has = process.sites.includes(siteId);
+    const sites = has
+      ? process.sites.filter((id) => id !== siteId)
+      : [...process.sites, siteId];
+    write({ ...process, sites, anySite: false });
   }
 
   return (
@@ -502,23 +514,52 @@ function ProcessInspector({
         />
       </label>
 
-      <label className="block space-y-1">
-        <span className="text-sm text-iron">Site</span>
-        <select
-          className="field"
-          value={process.site ?? ""}
-          onChange={(e) =>
-            write({ ...process, site: e.target.value || undefined })
-          }
-        >
-          <option value="">No site</option>
-          {document.sites.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name}
-            </option>
-          ))}
-        </select>
-      </label>
+      <div className="space-y-2">
+        <p className="text-sm text-iron">Sites (where this can run)</p>
+        <p className="text-xs text-iron">
+          Pick one or many types. Yields already use{" "}
+          <span className="font-mono">site.*</span> of the instance at run time.
+        </p>
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={process.anySite}
+            onChange={(e) =>
+              write({
+                ...process,
+                anySite: e.target.checked,
+                sites: e.target.checked ? [] : process.sites,
+              })
+            }
+          />
+          Any site (e.g. Idle)
+        </label>
+        {!process.anySite && (
+          <ul className="space-y-1">
+            {document.sites.map((s) => (
+              <li key={s.id}>
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={process.sites.includes(s.id)}
+                    onChange={() => toggleSiteType(s.id)}
+                  />
+                  <span>{s.name}</span>
+                  <span className="font-mono text-xs text-iron">{s.id}</span>
+                </label>
+              </li>
+            ))}
+            {document.sites.length === 0 && (
+              <li className="text-sm text-iron">No site types in the pack yet.</li>
+            )}
+          </ul>
+        )}
+        {!process.anySite && process.sites.length === 0 && (
+          <p className="text-xs text-iron">
+            No sites selected → site-less process (no instance).
+          </p>
+        )}
+      </div>
 
       {site && (
         <div className="space-y-2">
@@ -882,7 +923,7 @@ function ProcessIoEditor({
           <span className="text-sm text-iron">Duration</span>
           <FormulaField
             document={document}
-            siteTypeId={process.site}
+            siteTypeId={process.sites[0]}
             value={duration}
             placeholder="hours or formula — try random.randint(40, 56)"
             onChange={setDuration}
@@ -943,7 +984,7 @@ function ProcessIoEditor({
               </select>
               <FormulaField
                 document={document}
-                siteTypeId={process.site}
+                siteTypeId={process.sites[0]}
                 value={condExpr}
                 onChange={setCondExpr}
                 placeholder='e.g. site.phase == "ripe"'
@@ -1010,7 +1051,7 @@ function ConditionRow({
       </div>
       <FormulaField
         document={document}
-        siteTypeId={process.site}
+        siteTypeId={process.sites[0]}
         value={raw}
         onChange={setRaw}
         onCommit={(nextExpr) => {
@@ -1051,7 +1092,7 @@ function OutputFormula({
       <span className="text-xs text-iron">Amount / formula</span>
       <FormulaField
         document={document}
-        siteTypeId={process.site}
+        siteTypeId={process.sites[0]}
         value={raw}
         onChange={setRaw}
         onCommit={(value) => {

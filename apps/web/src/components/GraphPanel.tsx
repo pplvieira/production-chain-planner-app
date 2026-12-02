@@ -101,7 +101,8 @@ function GraphCanvas() {
         processes: document.processes.map((p) => [
           p.id,
           p.name,
-          p.site,
+          p.anySite,
+          p.sites,
           p.requiredIn,
           p.optionalIn,
           p.outputs,

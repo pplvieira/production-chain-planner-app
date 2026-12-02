@@ -79,11 +79,18 @@ export const effectSchema = z.object({
 });
 export type Effect = z.infer<typeof effectSchema>;
 
-export const processSchema = z.object({
+const processFieldsSchema = z.object({
   id: kebabIdSchema,
   name: z.string().min(1),
   tags: z.array(kebabIdSchema).default([]),
-  site: kebabIdSchema.optional(),
+  /**
+   * Site type ids this process may run on (N:M).
+   * Empty + anySite=false → site-less (no instance).
+   * Legacy packs used singular `site`; preprocess maps that into this list.
+   */
+  sites: z.array(kebabIdSchema).default([]),
+  /** When true, may run on any spawned site instance (e.g. Idle). */
+  anySite: z.boolean().default(false),
   requiredIn: z.array(ioSchema).default([]),
   optionalIn: z.array(ioSchema).default([]),
   outputs: z.array(ioSchema).default([]),
@@ -92,7 +99,37 @@ export const processSchema = z.object({
   effects: z.array(effectSchema).default([]),
   custom: z.record(z.string(), z.unknown()).default({}),
 });
-export type Process = z.infer<typeof processSchema>;
+
+/** Accept legacy `{ site: "wheat-field" }` as `{ sites: ["wheat-field"] }`. */
+export const processSchema = z.preprocess((raw) => {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const rec = { ...(raw as Record<string, unknown>) };
+  if (!("sites" in rec) && "site" in rec) {
+    const site = rec.site;
+    delete rec.site;
+    rec.sites =
+      typeof site === "string" && site.length > 0 ? [site] : [];
+  } else if ("site" in rec) {
+    delete rec.site;
+  }
+  return rec;
+}, processFieldsSchema);
+
+export type Process = z.infer<typeof processFieldsSchema>;
+
+/** True when the process occupies a site instance while running. */
+export function processNeedsSite(process: Process): boolean {
+  return process.anySite || process.sites.length > 0;
+}
+
+/** True when this process may be scheduled on a site instance of the given type. */
+export function processFitsSiteType(
+  process: Process,
+  siteTypeId: string,
+): boolean {
+  if (process.anySite) return true;
+  return process.sites.includes(siteTypeId);
+}
 
 export const FORMAT_VERSION = 3 as const;
 

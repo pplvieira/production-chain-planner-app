@@ -19,6 +19,7 @@ export {
 } from "./expr.js";
 export {
   previewProcess,
+  scheduledDuration,
   type PreviewInput,
   type PreviewResult,
 } from "./preview.js";

@@ -134,6 +134,94 @@ describe("scenario runtime", () => {
     expect(store.get().history[0]?.piles.wood).toBe(10);
   });
 
+  it("honors durationOverride on enqueue and preserves it when looping", () => {
+    const pack = structuredClone(sample);
+    const store = new ScenarioStore(createScenario("run", "Run"));
+    store.apply(pack, {
+      op: "scenario.spawnSite",
+      type: "wheat-field",
+      id: "field-a",
+    });
+    store.apply(pack, {
+      op: "scenario.setSiteLoop",
+      id: "field-a",
+      loop: true,
+    });
+    expect(
+      store.apply(pack, {
+        op: "scenario.enqueue",
+        processId: "idle",
+        siteInstanceId: "field-a",
+        durationOverride: 3,
+      }).ok,
+    ).toBe(true);
+    expect(store.get().jobs).toHaveLength(1);
+    expect(store.get().jobs[0]?.remaining).toBe(3);
+    expect(store.get().jobs[0]?.durationOverride).toBe(3);
+
+    store.apply(pack, { op: "scenario.play", steps: 3 });
+    expect(store.get().jobs).toHaveLength(1);
+    expect(store.get().jobs[0]?.processId).toBe("idle");
+    expect(store.get().jobs[0]?.remaining).toBe(3);
+    expect(store.get().jobs[0]?.durationOverride).toBe(3);
+  });
+
+  it("runs the same process on multiple allowed site types; idle fits any", () => {
+    const pack = structuredClone(sample);
+    const millFlour = pack.processes.find((p) => p.id === "mill-flour");
+    expect(millFlour).toBeTruthy();
+    millFlour!.sites = ["grain-mill", "bakehouse"];
+    const store = new ScenarioStore(createScenario("run", "Run"));
+    store.apply(pack, { op: "scenario.setPile", stock: "wheat-grain", amount: 20 });
+    store.apply(pack, {
+      op: "scenario.spawnSite",
+      type: "grain-mill",
+      id: "mill-a",
+    });
+    store.apply(pack, {
+      op: "scenario.spawnSite",
+      type: "bakehouse",
+      id: "bake-a",
+    });
+    store.apply(pack, {
+      op: "scenario.spawnSite",
+      type: "woodlot",
+      id: "lot-a",
+    });
+    expect(
+      store.apply(pack, {
+        op: "scenario.enqueue",
+        processId: "mill-flour",
+        siteInstanceId: "mill-a",
+      }).ok,
+    ).toBe(true);
+    expect(
+      store.apply(pack, {
+        op: "scenario.enqueue",
+        processId: "mill-flour",
+        siteInstanceId: "bake-a",
+      }).ok,
+    ).toBe(true);
+    expect(
+      store.apply(pack, {
+        op: "scenario.enqueue",
+        processId: "mill-flour",
+        siteInstanceId: "lot-a",
+      }).ok,
+    ).toBe(false);
+    expect(
+      store.apply(pack, {
+        op: "scenario.enqueue",
+        processId: "idle",
+        siteInstanceId: "lot-a",
+        durationOverride: 2,
+      }).ok,
+    ).toBe(true);
+    expect(store.get().jobs.find((j) => j.siteInstanceId === "lot-a")?.processId).toBe(
+      "idle",
+    );
+  });
+
   it("keeps instant loop jobs on the queue across pump rest", () => {
     const pack = structuredClone(sample);
     const store = new ScenarioStore(createScenario("run", "Run"));

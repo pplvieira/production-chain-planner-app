@@ -14,6 +14,8 @@ export {
   gameDocumentSchema,
   ioSchema,
   parseDocument,
+  processFitsSiteType,
+  processNeedsSite,
   processSchema,
   siteSchema,
   stockSchema,

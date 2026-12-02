@@ -1,6 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import type { GameDocument, Scalar, Scenario, SiteInstance } from "@pcp/schema";
+import { scheduledDuration } from "@pcp/engine";
+import {
+  processFitsSiteType,
+  processNeedsSite,
+  type GameDocument,
+  type Scalar,
+  type Scenario,
+  type SiteInstance,
+} from "@pcp/schema";
 import { ListPlus, Repeat, Trash2 } from "lucide-react";
 import {
   CartesianGrid,
@@ -16,8 +24,28 @@ import { usePackStore } from "../usePackStore";
 import { AddReveal } from "./AddReveal";
 import { Button } from "./ui/Button";
 
-const LINE_COLORS = ["#c9842a", "#5c8a62", "#4a7d8c", "#b5523a", "#f0e4ce"];
+const LINE_COLORS = [
+  "#c9842a",
+  "#5c8a62",
+  "#4a7d8c",
+  "#b5523a",
+  "#f0e4ce",
+  "#8b6914",
+  "#6b8e9f",
+  "#a67c52",
+];
 const PLAY_PRESETS = [1, 6, 12, 24, 48] as const;
+
+/** Display / edit piles at milli precision (avoids float noise like 60.160000000000025). */
+function roundPile(n: number): number {
+  if (!Number.isFinite(n)) return 0;
+  return Math.round(n * 1000) / 1000;
+}
+
+function pileColor(key: string, keys: string[]): string {
+  const i = keys.indexOf(key);
+  return LINE_COLORS[(i >= 0 ? i : 0) % LINE_COLORS.length]!;
+}
 
 export function RunPanel() {
   const document = usePackStore((s) => s.document);
@@ -35,6 +63,10 @@ export function RunPanel() {
   const [playSteps, setPlaySteps] = useState(24);
   const [renaming, setRenaming] = useState(false);
   const [draftName, setDraftName] = useState(scenario.name);
+  /** Stocks shown on the history plot — toggled by clicking pile rows. */
+  const [plotKeys, setPlotKeys] = useState<string[]>([]);
+  /** Normalize each series to its own 0–1 range so small and large piles share the pane. */
+  const [independentScale, setIndependentScale] = useState(false);
 
   const selectedInstance =
     scenario.sites.find((s) => s.id === selectedSiteInstanceId) ?? null;
@@ -51,19 +83,9 @@ export function RunPanel() {
     return [...keys].sort();
   }, [document.stocks, scenario.history, scenario.piles]);
 
-  const chartKeys = useMemo(() => {
-    const fromHistory = new Set<string>();
-    for (const point of scenario.history) {
-      for (const [k, v] of Object.entries(point.piles)) {
-        if (v !== 0) fromHistory.add(k);
-      }
-    }
-    for (const [k, v] of Object.entries(scenario.piles)) {
-      if (v !== 0) fromHistory.add(k);
-    }
-    const list = [...fromHistory].sort();
-    return list.length > 0 ? list.slice(0, 5) : pileKeys.slice(0, 3);
-  }, [pileKeys, scenario.history, scenario.piles]);
+  useEffect(() => {
+    setPlotKeys((prev) => prev.filter((k) => pileKeys.includes(k)));
+  }, [pileKeys]);
 
   /** One point per clock — last write wins (guards legacy duplicate starts). */
   const chartData = useMemo(() => {
@@ -71,10 +93,46 @@ export function RunPanel() {
     for (const point of scenario.history) {
       byClock.set(point.clock, { clock: point.clock, ...point.piles });
     }
-    return [...byClock.entries()]
+    const rows = [...byClock.entries()]
       .sort(([a], [b]) => a - b)
       .map(([, row]) => row);
-  }, [scenario.history]);
+    if (!independentScale || plotKeys.length === 0) return rows;
+
+    const ranges = new Map<string, { min: number; max: number }>();
+    for (const key of plotKeys) {
+      let min = Infinity;
+      let max = -Infinity;
+      for (const row of rows) {
+        const v = row[key];
+        if (typeof v !== "number" || !Number.isFinite(v)) continue;
+        min = Math.min(min, v);
+        max = Math.max(max, v);
+      }
+      if (!Number.isFinite(min)) {
+        min = 0;
+        max = 0;
+      }
+      ranges.set(key, { min, max });
+    }
+
+    return rows.map((row) => {
+      const out: Record<string, number> = { clock: row.clock as number };
+      for (const key of plotKeys) {
+        const raw = typeof row[key] === "number" ? row[key]! : 0;
+        const range = ranges.get(key)!;
+        const span = range.max - range.min;
+        out[key] = span < 1e-12 ? 0.5 : (raw - range.min) / span;
+        out[`${key}__raw`] = raw;
+      }
+      return out;
+    });
+  }, [independentScale, plotKeys, scenario.history]);
+
+  function togglePlotKey(stock: string) {
+    setPlotKeys((prev) =>
+      prev.includes(stock) ? prev.filter((k) => k !== stock) : [...prev, stock],
+    );
+  }
 
   const [spawnQuery, setSpawnQuery] = useState("");
   const [spawnTag, setSpawnTag] = useState<string | null>(null);
@@ -104,7 +162,7 @@ export function RunPanel() {
   const empty = scenario.sites.length === 0;
   const safePlay = Math.max(1, Math.min(9999, Math.trunc(playSteps) || 1));
   const siteLessProcesses = useMemo(
-    () => document.processes.filter((p) => !p.site),
+    () => document.processes.filter((p) => !processNeedsSite(p)),
     [document.processes],
   );
 
@@ -364,11 +422,14 @@ export function RunPanel() {
                     loop,
                   })
                 }
-                onEnqueue={(processId) =>
+                onEnqueue={(processId, durationOverride) =>
                   dispatchScenario({
                     op: "scenario.enqueue",
                     processId,
                     siteInstanceId: site.id,
+                    ...(durationOverride !== undefined
+                      ? { durationOverride }
+                      : {}),
                   })
                 }
                 onCancelQueue={(id) =>
@@ -396,31 +457,67 @@ export function RunPanel() {
       )}
 
       <section className="space-y-3 border border-[#3d342a] bg-board p-4">
-        <p className="text-sm text-iron">Piles</p>
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <p className="text-sm text-iron">Piles</p>
+          <p className="text-xs text-iron">
+            Click a name to show or hide it on the history plot
+          </p>
+        </div>
         <div className="grid gap-2 sm:grid-cols-2">
-          {pileKeys.map((stock) => (
-            <label key={stock} className="flex items-center gap-2">
-              <span className="w-28 shrink-0 font-mono text-xs text-iron">
-                {stock}
-              </span>
-              <input
-                className="field font-mono"
-                type="number"
-                min={0}
-                step="any"
-                value={scenario.piles[stock] ?? 0}
-                onChange={(e) => {
-                  const amount = Number(e.target.value);
-                  if (!Number.isFinite(amount) || amount < 0) return;
-                  dispatchScenario({
-                    op: "scenario.setPile",
-                    stock,
-                    amount,
-                  });
-                }}
-              />
-            </label>
-          ))}
+          {pileKeys.map((stock) => {
+            const plotted = plotKeys.includes(stock);
+            return (
+              <div
+                key={stock}
+                className={`flex items-center gap-2 rounded-sm border px-1.5 py-1 ${
+                  plotted
+                    ? "border-brass/70 bg-brass/10"
+                    : "border-transparent"
+                }`}
+              >
+                <button
+                  type="button"
+                  className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                  aria-pressed={plotted}
+                  title={
+                    plotted
+                      ? `Hide ${stock} on plot`
+                      : `Show ${stock} on plot`
+                  }
+                  onClick={() => togglePlotKey(stock)}
+                >
+                  <span
+                    className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
+                    style={{
+                      background: plotted
+                        ? pileColor(stock, plotKeys)
+                        : "#3d342a",
+                    }}
+                    aria-hidden
+                  />
+                  <span className="truncate font-mono text-xs text-iron">
+                    {stock}
+                  </span>
+                </button>
+                <input
+                  className="field min-w-0 flex-1 font-mono"
+                  type="number"
+                  min={0}
+                  step={0.001}
+                  value={roundPile(scenario.piles[stock] ?? 0)}
+                  onChange={(e) => {
+                    const amount = roundPile(Number(e.target.value));
+                    if (!Number.isFinite(amount) || amount < 0) return;
+                    dispatchScenario({
+                      op: "scenario.setPile",
+                      stock,
+                      amount,
+                    });
+                  }}
+                />
+              </div>
+            );
+          })}
         </div>
       </section>
 
@@ -450,13 +547,27 @@ export function RunPanel() {
       )}
 
       <section className="border border-[#3d342a] bg-board p-4">
-        <p className="mb-3 text-sm text-iron">Pile history</p>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm text-iron">Pile history</p>
+          <label className="flex items-center gap-2 text-xs text-iron">
+            <input
+              type="checkbox"
+              checked={independentScale}
+              onChange={(e) => setIndependentScale(e.target.checked)}
+            />
+            Independent Y scales
+          </label>
+        </div>
         {chartData.length === 0 ? (
           <p className="text-sm text-iron">
             Step or Play to record history. Scheduling a process does not plot.
           </p>
+        ) : plotKeys.length === 0 ? (
+          <p className="text-sm text-iron">
+            Click pile names above to choose what to plot.
+          </p>
         ) : (
-          <div className="h-56 w-full">
+          <div className="h-96 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={chartData}>
                 <CartesianGrid stroke="#3d342a" strokeDasharray="3 3" />
@@ -471,6 +582,13 @@ export function RunPanel() {
                 <YAxis
                   stroke="#7a6e62"
                   tick={{ fill: "#7a6e62", fontSize: 12 }}
+                  domain={independentScale ? [0, 1] : ["auto", "auto"]}
+                  tickFormatter={
+                    independentScale
+                      ? () => ""
+                      : (v: number) => String(roundPile(Number(v)))
+                  }
+                  width={independentScale ? 28 : 48}
                 />
                 <Tooltip
                   contentStyle={{
@@ -478,14 +596,33 @@ export function RunPanel() {
                     border: "1px solid #3d342a",
                     color: "#f0e4ce",
                   }}
+                  formatter={(value, name, item) => {
+                    const key = String(name);
+                    const payload = item?.payload as
+                      | Record<string, number>
+                      | undefined;
+                    const raw = payload?.[`${key}__raw`];
+                    const shown =
+                      typeof raw === "number"
+                        ? raw
+                        : typeof value === "number"
+                          ? value
+                          : value;
+                    return [
+                      typeof shown === "number" ? roundPile(shown) : shown,
+                      key,
+                    ];
+                  }}
+                  labelFormatter={(label) => `t = ${label}`}
                 />
                 <Legend />
-                {chartKeys.map((key, i) => (
+                {plotKeys.map((key) => (
                   <Line
                     key={key}
                     type="monotone"
                     dataKey={key}
-                    stroke={LINE_COLORS[i % LINE_COLORS.length]}
+                    name={key}
+                    stroke={pileColor(key, plotKeys)}
                     dot={false}
                     strokeWidth={2}
                   />
@@ -519,20 +656,21 @@ function SiteRunCard({
   onSelect: () => void;
   onRemove: () => void;
   onToggleLoop: (loop: boolean) => void;
-  onEnqueue: (processId: string) => void;
+  onEnqueue: (processId: string, durationOverride?: number) => void;
   onCancelQueue: (id: string) => void;
 }) {
   const [processQuery, setProcessQuery] = useState("");
   const [queueOpen, setQueueOpen] = useState(false);
+  const [idleTicks, setIdleTicks] = useState(1);
 
   const running = scenario.jobs.filter((j) => j.siteInstanceId === site.id);
   const queued = scenario.queue.filter((q) => q.siteInstanceId === site.id);
-  const idle = running.length === 0 && queued.length === 0;
+  const scheduleEmpty = running.length === 0 && queued.length === 0;
 
   const recipes = useMemo(() => {
     const q = processQuery.trim().toLowerCase();
     return document.processes.filter((p) => {
-      if (p.site !== site.type) return false;
+      if (!processFitsSiteType(p, site.type)) return false;
       if (!q) return true;
       return (
         p.id.toLowerCase().includes(q) ||
@@ -546,9 +684,23 @@ function SiteRunCard({
     return document.processes.find((p) => p.id === id)?.name ?? id;
   }
 
+  function durationLabel(processId: string, durationOverride?: number) {
+    try {
+      const ticks = scheduledDuration(document, processId, {
+        siteState: site.state,
+        clock: scenario.clock,
+        durationOverride,
+      });
+      return `${ticks}`;
+    } catch {
+      return "?";
+    }
+  }
+
   function closeQueue() {
     setQueueOpen(false);
     setProcessQuery("");
+    setIdleTicks(1);
   }
 
   useEffect(() => {
@@ -587,14 +739,20 @@ function SiteRunCard({
         </button>
 
         <ol className="site-schedule-rail" aria-label="Process schedule">
-          {idle && (
-            <li className="site-schedule-chip is-idle">idle</li>
+          {scheduleEmpty && (
+            <li className="site-schedule-chip is-idle">empty</li>
           )}
           {running.map((job) => (
             <li key={job.id} className="site-schedule-chip is-running">
               <span className="truncate">{processName(job.processId)}</span>
-              <span className="font-mono text-[0.7rem] opacity-90">
+              <span
+                className="font-mono text-[0.7rem] opacity-90"
+                title="Ticks remaining"
+              >
                 {job.remaining}
+                {job.durationOverride !== undefined
+                  ? `/${job.durationOverride}`
+                  : ""}
               </span>
             </li>
           ))}
@@ -602,6 +760,12 @@ function SiteRunCard({
             <li key={item.id} className="site-schedule-chip">
               <span className="site-schedule-ord">{running.length + i + 1}</span>
               <span className="truncate">{processName(item.processId)}</span>
+              <span
+                className="font-mono text-[0.7rem] text-iron"
+                title="Scheduled duration (ticks)"
+              >
+                {durationLabel(item.processId, item.durationOverride)}
+              </span>
               <button
                 type="button"
                 className="site-schedule-chip-x"
@@ -695,24 +859,79 @@ function SiteRunCard({
                     No processes use site type {site.type}.
                   </li>
                 )}
-                {recipes.map((p) => (
-                  <li key={p.id}>
-                    <button
-                      type="button"
-                      className="row-hit row-hit-compact"
-                      onClick={() => {
-                        onEnqueue(p.id);
-                        closeQueue();
-                      }}
-                    >
-                      <span className="font-medium">{p.name}</span>
-                      <span className="ml-2 font-mono text-xs text-iron">
-                        {p.id}
-                        {p.tags.length ? ` · ${p.tags.join(", ")}` : ""}
-                      </span>
-                    </button>
-                  </li>
-                ))}
+                {recipes.map((p) => {
+                  const isIdle = p.tags.includes("idle");
+                  let packTicks = "?";
+                  try {
+                    packTicks = String(
+                      scheduledDuration(document, p.id, {
+                        siteState: site.state,
+                        clock: scenario.clock,
+                      }),
+                    );
+                  } catch {
+                    /* preview can fail if formula broken */
+                  }
+                  if (isIdle) {
+                    return (
+                      <li
+                        key={p.id}
+                        className="flex flex-wrap items-center gap-2 border-b border-[#3d342a]/40 px-2 py-2"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="font-medium leading-tight">{p.name}</p>
+                          <p className="font-mono text-xs text-iron">
+                            {p.id} · wait without work
+                          </p>
+                        </div>
+                        <label className="flex items-center gap-1 text-xs text-iron">
+                          Ticks
+                          <input
+                            className="field w-16 py-1 text-sm"
+                            type="number"
+                            min={1}
+                            step={1}
+                            value={idleTicks}
+                            onChange={(e) =>
+                              setIdleTicks(
+                                Math.max(1, Math.floor(Number(e.target.value) || 1)),
+                              )
+                            }
+                            aria-label="Idle ticks"
+                          />
+                        </label>
+                        <Button
+                          type="button"
+                          tone="brass"
+                          onClick={() => {
+                            onEnqueue(p.id, idleTicks);
+                            closeQueue();
+                          }}
+                        >
+                          Queue {idleTicks}
+                        </Button>
+                      </li>
+                    );
+                  }
+                  return (
+                    <li key={p.id}>
+                      <button
+                        type="button"
+                        className="row-hit row-hit-compact"
+                        onClick={() => {
+                          onEnqueue(p.id);
+                          closeQueue();
+                        }}
+                      >
+                        <span className="font-medium">{p.name}</span>
+                        <span className="ml-2 font-mono text-xs text-iron">
+                          {packTicks}t
+                          {p.tags.length ? ` · ${p.tags.join(", ")}` : ""}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
             </div>
           </div>,
@@ -851,6 +1070,7 @@ function summarizeState(site: SiteInstance): string {
 }
 
 function formatNum(n: number): string {
-  if (Number.isInteger(n)) return String(n);
-  return n.toFixed(2);
+  const r = roundPile(n);
+  if (Number.isInteger(r)) return String(r);
+  return String(r);
 }

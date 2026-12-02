@@ -101,7 +101,8 @@ export function documentFromPcc(
       id: processId,
       name: processId,
       tags: [],
-      site: siteId,
+      sites: [siteId],
+      anySite: false,
       requiredIn: row.ingredients,
       optionalIn: [],
       outputs: row.outputs,
@@ -146,7 +147,7 @@ export function documentToPcc(document: GameDocument): string {
         : process.id;
     const duration =
       typeof process.duration === "number" ? process.duration : 0;
-    const factory = process.site ?? "none";
+    const factory = process.sites[0] ?? "none";
     const ingredients = process.requiredIn.map(formatIo);
     const parts = [outputs, String(duration), factory, ...ingredients];
     lines.push(parts.join(";"));

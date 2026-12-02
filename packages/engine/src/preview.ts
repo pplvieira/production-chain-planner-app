@@ -36,8 +36,9 @@ export function previewProcess(
   if (!process) {
     throw new ExprError(`process not found: ${input.processId}`);
   }
-  const site = process.site
-    ? document.sites.find((s) => s.id === process.site)
+  const siteTypeId = process.sites[0];
+  const site = siteTypeId
+    ? document.sites.find((s) => s.id === siteTypeId)
     : undefined;
   const ctx = evalContextFor(
     document,
@@ -93,4 +94,24 @@ export function previewProcess(
     duration,
     nextState,
   };
+}
+
+/** Pack duration, or a queue/job override when provided. Instant processes resolve to 0. */
+export function scheduledDuration(
+  pack: GameDocument,
+  processId: string,
+  opts?: {
+    siteState?: Record<string, Scalar>;
+    clock?: number;
+    durationOverride?: number;
+  },
+): number {
+  if (opts?.durationOverride !== undefined) return opts.durationOverride;
+  return (
+    previewProcess(pack, {
+      processId,
+      siteState: opts?.siteState,
+      clock: opts?.clock,
+    }).duration?.value ?? 0
+  );
 }
