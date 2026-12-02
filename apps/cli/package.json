@@ -1,0 +1,23 @@
+{
+  "name": "pcp",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "pcp": "./src/main.ts"
+  },
+  "scripts": {
+    "pcp": "tsx src/main.ts",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@pcp/engine": "workspace:*",
+    "@pcp/schema": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.21",
+    "tsx": "^4.19.4",
+    "typescript": "~5.8.3",
+    "vitest": "^3.2.4"
+  }
+}

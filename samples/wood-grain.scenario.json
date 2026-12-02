@@ -1,0 +1,347 @@
+{
+  "dataType": "scenario",
+  "id": "run",
+  "name": "Run",
+  "clock": 48,
+  "piles": {
+    "wood": 10,
+    "charcoal": 3
+  },
+  "sites": [
+    {
+      "id": "clamp-1",
+      "type": "charcoal-earth-clamp",
+      "name": "Charcoal earth clamp",
+      "state": {
+        "condition": 99
+      }
+    }
+  ],
+  "jobs": [
+    {
+      "id": "charcoal-earth-clamp-job",
+      "processId": "charcoal-earth-clamp",
+      "siteInstanceId": "clamp-1",
+      "remaining": 48
+    }
+  ],
+  "history": [
+    {
+      "clock": 0,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 1,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 2,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 3,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 4,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 5,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 6,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 7,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 8,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 9,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 10,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 11,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 12,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 13,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 14,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 15,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 16,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 17,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 18,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 19,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 20,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 21,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 22,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 23,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 24,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 25,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 26,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 27,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 28,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 29,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 30,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 31,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 32,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 33,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 34,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 35,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 36,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 37,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 38,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 39,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 40,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 41,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 42,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 43,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 44,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 45,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 46,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 47,
+      "piles": {
+        "wood": 10
+      }
+    },
+    {
+      "clock": 48,
+      "piles": {
+        "wood": 10,
+        "charcoal": 3
+      }
+    },
+    {
+      "clock": 48,
+      "piles": {
+        "wood": 10,
+        "charcoal": 3
+      }
+    }
+  ],
+  "baseline": {
+    "piles": {
+      "wood": 20
+    },
+    "sites": [
+      {
+        "id": "clamp-1",
+        "type": "charcoal-earth-clamp",
+        "name": "Charcoal earth clamp",
+        "state": {
+          "condition": 100
+        }
+      }
+    ]
+  }
+}

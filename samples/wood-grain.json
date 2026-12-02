@@ -1,0 +1,302 @@
+{
+  "dataType": "game-pack",
+  "formatVersion": 3,
+  "gameId": "wood-grain",
+  "name": "Wood, grain & hearth",
+  "env": { "rain": 0, "frost": false },
+  "constants": {},
+  "fieldDefs": [
+    { "key": "soil-wetness", "appliesTo": "site", "type": "number", "default": 0 },
+    { "key": "pest-pressure", "appliesTo": "site", "type": "number", "default": 0 },
+    { "key": "timber-stock", "appliesTo": "site", "type": "number", "default": 40 }
+  ],
+  "tags": [
+    { "id": "fuel", "name": "Fuel", "appliesTo": "stock" },
+    { "id": "food", "name": "Food", "appliesTo": "stock" },
+    { "id": "material", "name": "Material", "appliesTo": "stock" },
+    { "id": "farm", "name": "Farm", "appliesTo": "site" },
+    { "id": "forest", "name": "Forest", "appliesTo": "site" },
+    { "id": "kiln-yard", "name": "Kiln yard", "appliesTo": "site" },
+    { "id": "workshop", "name": "Workshop", "appliesTo": "site" },
+    { "id": "grow", "name": "Grow", "appliesTo": "process" },
+    { "id": "harvest", "name": "Harvest", "appliesTo": "process" },
+    { "id": "refine", "name": "Refine", "appliesTo": "process" },
+    { "id": "craft", "name": "Craft", "appliesTo": "process" }
+  ],
+  "stocks": [
+    { "id": "wood", "name": "Wood", "tags": ["fuel", "material"], "ticker": "WOD", "custom": {} },
+    { "id": "charcoal", "name": "Charcoal", "tags": ["fuel"], "ticker": "CHR", "custom": {} },
+    { "id": "wheat-grain", "name": "Wheat grain", "tags": ["food"], "ticker": "WHT", "custom": {} },
+    { "id": "flour", "name": "Flour", "tags": ["food"], "ticker": "FLR", "custom": {} },
+    { "id": "bread", "name": "Bread", "tags": ["food"], "ticker": "BRD", "custom": {} },
+    { "id": "wheat-ale", "name": "Wheat ale", "tags": ["food"], "ticker": "ALE", "custom": {} },
+    { "id": "hops", "name": "Hops", "tags": ["food", "material"], "ticker": "HOP", "custom": {} },
+    { "id": "barrel", "name": "Barrel", "tags": ["material"], "ticker": "BRL", "custom": {} },
+    { "id": "straw", "name": "Straw", "tags": ["material"], "ticker": "STW", "custom": {} }
+  ],
+  "sites": [
+    {
+      "id": "woodlot",
+      "name": "Woodlot",
+      "tags": ["forest"],
+      "phases": ["standing", "cleared"],
+      "state": {
+        "condition": 100,
+        "phase": "standing",
+        "timber-stock": 40
+      },
+      "custom": {}
+    },
+    {
+      "id": "wheat-field",
+      "name": "Wheat field",
+      "tags": ["farm"],
+      "phases": ["fallow", "sown", "ripe", "stubble"],
+      "state": {
+        "condition": 100,
+        "phase": "ripe",
+        "pest-pressure": 1,
+        "soil-wetness": 0
+      },
+      "custom": {}
+    },
+    {
+      "id": "charcoal-earth-clamp",
+      "name": "Charcoal earth clamp",
+      "tags": ["kiln-yard"],
+      "phases": [],
+      "state": { "condition": 100 },
+      "custom": {}
+    },
+    {
+      "id": "grain-mill",
+      "name": "Grain mill",
+      "tags": ["workshop"],
+      "phases": [],
+      "state": { "condition": 100 },
+      "custom": {}
+    },
+    {
+      "id": "bakehouse",
+      "name": "Bakehouse",
+      "tags": ["workshop"],
+      "phases": [],
+      "state": { "condition": 100 },
+      "custom": {}
+    },
+    {
+      "id": "brewery",
+      "name": "Brewery",
+      "tags": ["workshop"],
+      "phases": [],
+      "state": { "condition": 100 },
+      "custom": {}
+    },
+    {
+      "id": "cooperage",
+      "name": "Cooperage",
+      "tags": ["workshop"],
+      "phases": [],
+      "state": { "condition": 100 },
+      "custom": {}
+    }
+  ],
+  "processes": [
+    {
+      "id": "fell-timber",
+      "name": "Fell timber",
+      "tags": ["harvest"],
+      "site": "woodlot",
+      "requiredIn": [],
+      "optionalIn": [],
+      "outputs": [
+        {
+          "stock": "wood",
+          "amount": "12 * (site.condition / 100)"
+        }
+      ],
+      "duration": 8,
+      "conditions": [
+        { "expr": "site.phase == \"standing\"", "mode": "required" },
+        { "expr": "site.timber-stock >= 12", "mode": "required" }
+      ],
+      "effects": [{ "path": "timber-stock", "op": "add", "expr": -12 }],
+      "custom": {}
+    },
+    {
+      "id": "regrow-woodlot",
+      "name": "Regrow woodlot",
+      "tags": ["grow"],
+      "site": "woodlot",
+      "requiredIn": [],
+      "optionalIn": [],
+      "outputs": [],
+      "duration": 24,
+      "conditions": [{ "expr": "site.timber-stock < 12", "mode": "required" }],
+      "effects": [
+        { "path": "timber-stock", "op": "set", "expr": 40 },
+        { "path": "phase", "op": "set", "expr": "\"standing\"" },
+        { "path": "condition", "op": "add", "expr": 1 }
+      ],
+      "custom": {}
+    },
+    {
+      "id": "charcoal-earth-clamp",
+      "name": "Charcoal in earth clamp",
+      "tags": ["refine"],
+      "site": "charcoal-earth-clamp",
+      "requiredIn": [{ "stock": "wood", "amount": 10 }],
+      "optionalIn": [],
+      "outputs": [{ "stock": "charcoal", "amount": 3 }],
+      "duration": 48,
+      "conditions": [],
+      "effects": [{ "path": "condition", "op": "add", "expr": -1 }],
+      "custom": {}
+    },
+    {
+      "id": "sow-wheat",
+      "name": "Sow wheat",
+      "tags": ["grow"],
+      "site": "wheat-field",
+      "requiredIn": [],
+      "optionalIn": [],
+      "outputs": [],
+      "duration": 4,
+      "conditions": [
+        { "expr": "site.phase == \"fallow\" or site.phase == \"stubble\"", "mode": "required" }
+      ],
+      "effects": [
+        { "path": "phase", "op": "set", "expr": "\"sown\"" },
+        { "path": "soil-wetness", "op": "add", "expr": 1 }
+      ],
+      "custom": {}
+    },
+    {
+      "id": "water-field",
+      "name": "Water field",
+      "tags": ["grow"],
+      "site": "wheat-field",
+      "requiredIn": [],
+      "optionalIn": [],
+      "outputs": [],
+      "duration": 2,
+      "conditions": [{ "expr": "site.phase == \"sown\"", "mode": "required" }],
+      "effects": [
+        { "path": "soil-wetness", "op": "add", "expr": 2 },
+        { "path": "condition", "op": "add", "expr": -1 }
+      ],
+      "custom": {}
+    },
+    {
+      "id": "weed-field",
+      "name": "Weed field",
+      "tags": ["grow"],
+      "site": "wheat-field",
+      "requiredIn": [],
+      "optionalIn": [],
+      "outputs": [],
+      "conditions": [{ "expr": "site.phase == \"sown\"", "mode": "required" }],
+      "effects": [
+        { "path": "pest-pressure", "op": "set", "expr": "max(0, site.pest-pressure - 1)" },
+        { "path": "soil-wetness", "op": "add", "expr": 1 }
+      ],
+      "custom": {}
+    },
+    {
+      "id": "ripen-wheat",
+      "name": "Ripen wheat",
+      "tags": ["grow"],
+      "site": "wheat-field",
+      "requiredIn": [],
+      "optionalIn": [],
+      "outputs": [],
+      "duration": 12,
+      "conditions": [
+        { "expr": "site.phase == \"sown\"", "mode": "required" },
+        { "expr": "site.soil-wetness >= 2", "mode": "required" }
+      ],
+      "effects": [{ "path": "phase", "op": "set", "expr": "\"ripe\"" }],
+      "custom": {}
+    },
+    {
+      "id": "harvest-wheat",
+      "name": "Harvest wheat",
+      "tags": ["harvest"],
+      "site": "wheat-field",
+      "requiredIn": [],
+      "optionalIn": [],
+      "outputs": [
+        {
+          "stock": "wheat-grain",
+          "amount": "8 * (site.condition / 100) * (1 - 0.2 * site.pest-pressure)"
+        },
+        {
+          "stock": "straw",
+          "amount": "3 * (site.condition / 100)"
+        }
+      ],
+      "conditions": [{ "expr": "site.phase == \"ripe\"", "mode": "required" }],
+      "effects": [{ "path": "phase", "op": "set", "expr": "\"stubble\"" }],
+      "custom": {}
+    },
+    {
+      "id": "mill-flour",
+      "name": "Mill flour",
+      "tags": ["refine"],
+      "site": "grain-mill",
+      "requiredIn": [{ "stock": "wheat-grain", "amount": 4 }],
+      "optionalIn": [],
+      "outputs": [{ "stock": "flour", "amount": 3 }],
+      "duration": 6,
+      "conditions": [],
+      "effects": [{ "path": "condition", "op": "add", "expr": -1 }],
+      "custom": {}
+    },
+    {
+      "id": "bake-bread",
+      "name": "Bake bread",
+      "tags": ["craft"],
+      "site": "bakehouse",
+      "requiredIn": [
+        { "stock": "flour", "amount": 2 },
+        { "stock": "wood", "amount": 1 }
+      ],
+      "optionalIn": [],
+      "outputs": [{ "stock": "bread", "amount": 4 }],
+      "duration": 8,
+      "conditions": [],
+      "effects": [{ "path": "condition", "op": "add", "expr": -1 }],
+      "custom": {}
+    },
+    {
+      "id": "make-barrel",
+      "name": "Make barrel",
+      "tags": ["craft"],
+      "site": "cooperage",
+      "requiredIn": [{ "stock": "wood", "amount": 3 }],
+      "optionalIn": [],
+      "outputs": [{ "stock": "barrel", "amount": 1 }],
+      "duration": 10,
+      "conditions": [],
+      "effects": [],
+      "custom": {}
+    },
+    {
+      "id": "brew-wheat-ale",
+      "name": "Brew wheat ale",
+      "tags": ["refine"],
+      "site": "brewery",
+      "requiredIn": [
+        { "stock": "wheat-grain", "amount": 4 },
+        { "stock": "hops", "amount": 1 },
+        { "stock": "barrel", "amount": 1 }
+      ],
+      "optionalIn": [],
+      "outputs": [{ "stock": "wheat-ale", "amount": 1 }],
+      "duration": 72,
+      "conditions": [],
+      "effects": [],
+      "custom": { "bulk": 1 }
+    }
+  ]
+}
